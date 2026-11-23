@@ -1,0 +1,95 @@
+[0m[0m[1m[32m    Fetching[0m advisory database from `https://github.com/RustSec/advisory-db.git`
+[0m[0m[1m[32m      Loaded[0m 1563 security advisories (from /home/runner/.cargo/advisory-db)
+[0m[0m[1m[32m    Updating[0m crates.io index
+[0m[0m[1m[32m    Scanning[0m Cargo.lock for vulnerabilities (85 crate dependencies)
+[0m[0m[1m[33mCrate:    [0m bincode
+[0m[0m[1m[33mVersion:  [0m 1.3.3
+[0m[0m[1m[33mWarning:  [0m unmaintained
+[0m[0m[1m[33mTitle:    [0m Bincode is unmaintained
+[0m[0m[1m[33mDate:     [0m 2025-12-16
+[0m[0m[1m[33mID:       [0m RUSTSEC-2025-0141
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2025-0141
+[0m[0m[1m[31mSolution: [0m No fixed upgrade is available!
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m The `Deque` implementation from `TryFrom` was wrong when the `Deque` ended up full
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0579
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0579
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m `SortedLinkedList::zeroize` lead to an inconsistent state
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0578
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0578
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m The treiber stack implementation in heapless had a race condition
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0580
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0580
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m `Deque::make_contiguous` could lead to broken invariants
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0581
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0581
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m On maps of `u16::MAX` elements, `IndexMap::insert` could lead to a broken invariant
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0582
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0582
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m `Spsc::peek` used `Relaxed` ordering where it should have use `Acquire`
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0575
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0575
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m `IndexMap::truncate` could lead to an inconsistent state
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0576
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0576
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m Panicking `Drop` implementation could lead to UB
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0577
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0577
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mCrate:    [0m heapless
+[0m[0m[1m[33mVersion:  [0m 0.8.0
+[0m[0m[1m[33mWarning:  [0m unsound
+[0m[0m[1m[33mTitle:    [0m `FindMutView::pop` after mutating the value would lead to a use after free
+[0m[0m[1m[33mDate:     [0m 2026-11-18
+[0m[0m[1m[33mID:       [0m RUSTSEC-2026-0574
+[0m[0m[1m[33mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0574
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.9.4 (patched)
+
+[0m[0m[1m[33mwarning:[0m 10 allowed warnings found
