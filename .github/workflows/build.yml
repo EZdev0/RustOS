@@ -107,7 +107,10 @@ jobs:
           python3 tools/rustos.py qemu --seconds 10 --net none
           
       - name: 🤖 Install and Start Ollama (AI Build Analyst)
-        if: always() && runner.os == 'Linux'
+        # Only a failing build is analysed. Installing Ollama and pulling the
+        # model on every green run wasted minutes per pipeline and produced the
+        # "✅ AI Report: Build Success" issues that cluttered the tracker.
+        if: failure() && runner.os == 'Linux' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
         run: |
           echo "Installing Ollama for Local AI Debugging..."
           curl -fsSL https://ollama.com/install.sh | command sh
@@ -134,15 +137,19 @@ jobs:
           LOG_CONTENT=$(tail -n 60 build-error.log || echo "No errors found.")
           
           if [ "${{ job.status }}" == "success" ]; then
-            # Success Report
-            PROMPT="You are an expert Rust OS developer. The build SUCCEEDED. Provide a short congratulatory summary and highlight any interesting logs:\n\n$LOG_CONTENT"
-            ISSUE_TITLE="✅ AI Report: Build Success (Run ${{ github.run_number }})"
-            
-            jq -n --arg prompt "$PROMPT" '{"model": "qwen2.5-coder:3b", "prompt": $prompt, "stream": false}' > payload.json
-            AI_RESPONSE=$(curl -s -X POST http://localhost:11434/api/generate -d @payload.json | jq -r '.response')
-            
-            gh issue create --title "$ISSUE_TITLE" \
-              --body "## 📊 Build Analysis\n\n**Logs (Tail):**\n\`\`\`rust\n$LOG_CONTENT\n\`\`\`\n\n**🤖 AI Insights:**\n$AI_RESPONSE" || true
+            # A green build is not an issue. Every successful run used to open
+            # "✅ AI Report: Build Success" (#156, #159, #161, …) and buried the
+            # real reports. The status now goes to the job summary instead.
+            echo "Build succeeded - no issue created (success reports live in the job summary)."
+            {
+              echo "### ✅ RustOS build ${{ github.run_number }} succeeded"
+              echo ""
+              echo "Network boot test, image analysis and release gate are part of this pipeline."
+              echo ""
+              echo '```text'
+              echo "$LOG_CONTENT"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             # Failure Fix Suggestion Protocol (Safe Mode)
             echo "Build failed. Initiating AI Safe Fix Suggestion Protocol (Read-Only Mode)..."

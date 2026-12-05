@@ -37,9 +37,9 @@ against the API:
 The only real gap: there is no ISO next to the raw image, so VirtualBox/VMware
 users have to convert. (Tracked in `docs/TODO.md`, P2.)
 
-## 3. The one structural risk: the release pipeline does not test networking
+## 3. The structural risk that was fixed (PR #158, #160)
 
-`build.yml` boots the freshly built image like this:
+`build.yml` used to boot the release image like this:
 
 ```bash
 timeout 10 qemu-system-x86_64 -drive format=raw,file=target/my_rust_os_desktop.img \
@@ -47,18 +47,22 @@ timeout 10 qemu-system-x86_64 -drive format=raw,file=target/my_rust_os_desktop.i
 grep -iqE "panic|triple fault|exception" qemu_output.log
 ```
 
-Three weaknesses:
+No NIC, `|| true` and a three-word grep: a release could ship with a dead
+network stack (the failure that shipped for months), an empty log counted as a
+pass, and a red `verify` run could not block publishing.
 
-1. **No NIC is attached**, so the release smoke test cannot notice a broken
-   network stack — exactly the failure mode that shipped for months.
-2. `|| true` plus a `grep` on three words means a kernel that prints nothing
-   also "passes" (no boot marker is required).
-3. The release job does not depend on `verify.yml`, so a red verify run does not
-   block a release.
+Now enforced:
 
-`tools/rustos.py qemu` already implements the strict variant (boot marker + NIC
-driver + `[net] online`). The fix is to call it from `build.yml` for
-`--net e1000` and `--net rtl8139`.
+| Gate | Where |
+| --- | --- |
+| boot banner + panic markers, no NIC | `build` (Linux), `network-boot` |
+| `[net] online` with rtl8139 **and** e1000, on the artifact that is released | `network-boot` |
+| green `verify.yml` run for the same commit | `release` (polls the API, 40 min budget) |
+| fixed asset set, no release without an image/report | `release` |
+
+Verified end to end on `main`: run 47511362169 published `v1.0.256` only after
+the gate step succeeded, and `v1.0.258` carries exactly
+`my_rust_os_desktop.img`, `rustos-analysis-report.txt`, `update_manifest.json`.
 
 ## 4. Quality findings that are still open
 
@@ -66,8 +70,7 @@ driver + `[net] online`). The fix is to call it from `build.yml` for
 | --- | --- | --- |
 | "1 documented unsafe block" out of 41–59 unsafe blocks | KernelUnsafeAudit bot | open; the e1000/rtl8139 MMIO helpers now carry `# Safety` docs, the rest not |
 | 5 render tests skip when `rustc` is missing | local run | acceptable (guarded skip), but CI must keep them enabled |
-| Auto-created "Build Success" issues | ChatOps workflow | noise, should be closed on success or not created at all |
-| `ci-logs` diagnostics branch | `tools/ci/publish_logs.sh` | still exists; the script itself says "delete once green" |
+| Auto-created "Build Success" issues | ChatOps workflow | **fixed**: green builds write to the job summary instead of opening an issue, and Ollama only runs on failure |
 
 ## 5. Biggest functional gaps
 
