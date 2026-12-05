@@ -420,7 +420,24 @@ jobs:
       - name: 📦 Prepare Release Files
         run: |
           mkdir -p release_assets
-          find artifacts/ -type f -exec mv {} release_assets/ \; || true
+          # Only the documented asset set may end up in a release. `download
+          # all artifacts` also pulls the network-boot serial logs; shipping
+          # those (and their runner paths) was never intended.
+          find artifacts/ -type f \
+            \( -name 'my_rust_os_desktop.img' -o -name 'rustos-analysis-report.txt' \) \
+            -exec mv {} release_assets/ \;
+
+          # Never publish a release without an image. This is how the v1.0.19x
+          # tags ended up containing nothing but `update_manifest.json`: a
+          # missing artifact was silently turned into size 0.
+          if [ ! -s release_assets/my_rust_os_desktop.img ]; then
+            echo "::error::release image missing - refusing to build a release without it"
+            exit 1
+          fi
+          if [ ! -s release_assets/rustos-analysis-report.txt ]; then
+            echo "::error::analysis report missing - is the 'analysis' job green?"
+            exit 1
+          fi
 
           # Generate update_manifest.json
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")

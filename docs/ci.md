@@ -182,6 +182,13 @@ for months.
 | NIC driver comes up **and** reaches `[net] online` | `network-boot` | `qemu --net rtl8139`, `qemu --net e1000` |
 | Format, clippy, tests, docs, boot | `verify.yml` | `Require a green Verify run for this commit` polls the Verify run of the same SHA |
 
+The published asset set is fixed to `my_rust_os_desktop.img`,
+`rustos-analysis-report.txt` and `update_manifest.json`. Anything else that a
+job uploaded (e.g. the `RustOS-Network-Boot-Logs`) stays an artifact and is not
+attached to the release, and a missing image or report fails the job instead of
+producing an empty release — that is how `v1.0.191`–`v1.0.198` ended up with
+nothing but a manifest.
+
 `summary` treats `build`, `analysis` and `network-boot` as critical and exits
 non-zero if one of them failed, and `release` waits on `summary`. The Verify gate
 polls `actions/workflows/verify.yml/runs?head_sha=<sha>` for up to 40 minutes and
