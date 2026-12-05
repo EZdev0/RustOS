@@ -26,6 +26,7 @@ Start here, then follow the area you care about.
 | Document | What it explains |
 | --- | --- |
 | [ci.md](ci.md) | workflows, required checks, artifacts, the read-only AI failure reporter |
+| [status_analysis.md](status_analysis.md) | snapshot: CI/release/test state, the release pipeline's missing network test, open gaps and the recommended order |
 | [build_tooling.md](build_tooling.md) | `tools/rustos.py` reference, documentation gate, Termux/memory notes |
 | [limbo.md](limbo.md) | running the image in Limbo on Android: machine settings, NIC choice, troubleshooting |
 | [../SECURITY.md](../SECURITY.md) | threat model and reporting process |
