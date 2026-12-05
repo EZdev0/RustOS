@@ -167,3 +167,34 @@ nightly `cargo` lint, not a `rustc`/clippy warning, and it does not fail the job
 `binwalk`/`fdisk` on Linux, writes `update_manifest.json` (size + CRC32), and
 creates a GitHub release `v1.0.<run_number>`. The in-OS Update Center consumes
 exactly that manifest (`kernel/src/desktop/updater.rs`).
+
+### What must be green before a release is published
+
+A release is only created when all of the following hold. Until 2026-11 none of
+them did, which is how an image with a completely dead network stack could ship
+for months.
+
+| Gate | Job | Enforced by |
+| --- | --- | --- |
+| Kernel builds on Linux/macOS/Windows | `build` | matrix job |
+| Image boots and prints its banner | `build` (Linux) | `tools/rustos.py qemu --net none` |
+| Desktop boots without any NIC | `network-boot` | `tools/rustos.py qemu --net none` on the **artifact** |
+| NIC driver comes up **and** reaches `[net] online` | `network-boot` | `qemu --net rtl8139`, `qemu --net e1000` |
+| Format, clippy, tests, docs, boot | `verify.yml` | `Require a green Verify run for this commit` polls the Verify run of the same SHA |
+
+`summary` treats `build`, `analysis` and `network-boot` as critical and exits
+non-zero if one of them failed, and `release` waits on `summary`. The Verify gate
+polls `actions/workflows/verify.yml/runs?head_sha=<sha>` for up to 40 minutes and
+refuses to publish on `failure`, `cancelled` or timeout. Crash reports
+(`IS_PRERELEASE=true`) skip that gate on purpose so a broken build still produces
+a diagnostic artifact.
+
+The old smoke test replaced by this was:
+
+```bash
+timeout 10 qemu-system-x86_64 -drive … -serial stdio … || true
+grep -iqE "panic|triple fault|exception" qemu_output.log
+```
+
+It attached no NIC and accepted an empty log, so it could not notice the failure
+it was supposed to catch.

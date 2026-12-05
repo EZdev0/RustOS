@@ -20,6 +20,10 @@ Living list. Order is "next first"; every item names the file that would change.
 
 ## P0 - network
 
+- [x] Release gate: the published artifact must pass `qemu --net rtl8139` and
+      `qemu --net e1000` (online), and the release job waits for a green
+      `verify.yml` run of the same commit (`.github/workflows/build.yml`)
+
 - [ ] `virtio-net` driver — the fast path on QEMU/KVM and the only NIC in many
       cloud VMs (`kernel/src/hardware/virtio_net.rs`)
 - [ ] `pcnet` and `ne2k_pci` drivers — two more Limbo/VirtualBox options

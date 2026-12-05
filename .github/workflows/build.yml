@@ -100,18 +100,11 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y qemu-system-x86
           echo "Starting bare-metal OS in QEMU (Headless Boot-Test)..."
-          timeout 10 qemu-system-x86_64 -drive format=raw,file=target/my_rust_os_desktop.img -display none -serial stdio -no-reboot > qemu_output.log 2>&1 || true
-          
-          echo "--- QEMU OUTPUT ---"
-          cat qemu_output.log
-          echo "-------------------"
-          
-          if grep -iqE "panic|triple fault|exception" qemu_output.log; then
-            echo "::error::Bootloop or Kernel Panic detected!"
-            cp qemu_output.log build-error.log
-            exit 1
-          fi
-          echo "Integration test passed successfully!"
+          # Strict variant: tools/rustos.py fails when the boot banner is
+          # missing, when the log is empty or when a panic marker shows up.
+          # The previous inline `timeout … || true` plus a three-word grep
+          # accepted a kernel that printed nothing at all.
+          python3 tools/rustos.py qemu --seconds 10 --net none
           
       - name: 🤖 Install and Start Ollama (AI Build Analyst)
         if: always() && runner.os == 'Linux'
@@ -193,6 +186,61 @@ jobs:
           retention-days: 14
 
   # ══════════════════════════════════════════════════════════════
+  # NETWORK JOB: Boot the *release artifact* with real NICs attached
+  # ══════════════════════════════════════════════════════════════
+  # Without this job a release could be published while the network stack was
+  # completely dead (that is exactly what happened for months: `[net] offline`
+  # in every boot log, and the release smoke test never attached a NIC).
+  network-boot:
+    name: Network Boot Test
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 📥 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 📥 Download the image that will be released
+        uses: actions/download-artifact@v8
+        with:
+          name: RustOS-Limbo-Image-ubuntu-latest
+          path: target
+
+      - name: 🥾 Install QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86
+
+      - name: 🖥️ Strict boot test (no NIC)
+        run: |
+          # The desktop must boot without any network hardware.
+          python3 tools/rustos.py qemu --seconds 15 --net none
+
+      - name: 🖥️ Strict boot test (rtl8139, online required)
+        run: |
+          # Limbo's default card: driver must come up *and* reach `[net] online`
+          # (ARP + ICMP + DHCP over the user-mode backend).
+          python3 tools/rustos.py qemu --seconds 25 --net rtl8139
+          cp target/qemu_serial.log target/qemu_serial-rtl8139.log
+
+      - name: 🖥️ Strict boot test (e1000, online required)
+        run: |
+          # QEMU's default card - same strict contract.
+          python3 tools/rustos.py qemu --seconds 25 --net e1000
+          cp target/qemu_serial.log target/qemu_serial-e1000.log
+
+      - name: 📤 Upload serial logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: RustOS-Network-Boot-Logs
+          path: |
+            target/qemu_serial.log
+            target/qemu_serial-rtl8139.log
+            target/qemu_serial-e1000.log
+          retention-days: 14
+          if-no-files-found: warn
+
+  # ══════════════════════════════════════════════════════════════
   # ANALYSIS JOB: Deep Image Inspection
   # ══════════════════════════════════════════════════════════════
   analysis:
@@ -250,7 +298,7 @@ jobs:
   # ══════════════════════════════════════════════════════════════
   summary:
     name: Build Summary
-    needs: [ build, analysis ]
+    needs: [ build, analysis, network-boot ]
     runs-on: ubuntu-latest
     if: always()
 
@@ -265,11 +313,15 @@ jobs:
           echo "📋 Job Status:"
           echo "  • Core Build:    ${{ needs.build.result }}"
           echo "  • Image Analysis:${{ needs.analysis.result }}"
+          echo "  • Network Boot:  ${{ needs.network-boot.result }}"
           echo ""
 
           CRITICAL_OK=true
           [ "${{ needs.build.result }}" = "success" ] && echo "✅ Build PASSED" || { echo "❌ Build FAILED"; CRITICAL_OK=false; }
           [ "${{ needs.analysis.result }}" = "success" ] && echo "✅ Analysis PASSED" || echo "⚠️ Analysis FAILED"
+          # A release without a working network stack is the exact regression
+          # this job exists to prevent, so it is critical.
+          [ "${{ needs.network-boot.result }}" = "success" ] && echo "✅ Network boot PASSED" || { echo "❌ Network boot FAILED"; CRITICAL_OK=false; }
 
           echo ""
           if $CRITICAL_OK; then
@@ -288,10 +340,13 @@ jobs:
   # ══════════════════════════════════════════════════════════════
   release:
     name: Generate Release
-    needs: [ build, analysis, summary ]
+    needs: [ build, analysis, network-boot, summary ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
+    # The Verify gate below may wait for a slow Verify run, so give it room.
+    timeout-minutes: 60
     if: always() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     
     steps:
@@ -318,6 +373,43 @@ jobs:
             } >> $GITHUB_ENV
             echo "IS_PRERELEASE=false" >> $GITHUB_ENV
           fi
+
+      - name: 🔒 Require a green Verify run for this commit
+        # `build.yml` is the publishing pipeline; `verify.yml` is the blocking
+        # gate (fmt, clippy, host tests, docs, network boot tests). Both are
+        # triggered by the same push, so this waits for the run of *this* commit
+        # instead of assuming it passed.
+        if: env.IS_PRERELEASE != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          deadline=$((SECONDS + 2400))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            state=$(gh api \
+              "repos/$REPO/actions/workflows/verify.yml/runs?head_sha=$SHA&per_page=1" \
+              --jq 'if (.workflow_runs | length) == 0 then "pending" else "\(.workflow_runs[0].status) \(.workflow_runs[0].conclusion // "pending")" end' \
+              2>/dev/null || echo "pending pending")
+            status=${state%% *}
+            conclusion=${state#* }
+            echo "Verify: $status / $conclusion"
+            case "$status" in
+              completed)
+                if [ "$conclusion" = "success" ]; then
+                  echo "Verify is green for $SHA - publishing."
+                  exit 0
+                fi
+                echo "::error::Verify finished as '$conclusion' for $SHA - refusing to publish a release."
+                exit 1
+                ;;
+              *)
+                sleep 30
+                ;;
+            esac
+          done
+          echo "::error::Timed out waiting for the Verify run of $SHA - refusing to publish."
+          exit 1
 
       - name: 📥 Download all artifacts
         uses: actions/download-artifact@v8
