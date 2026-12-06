@@ -222,6 +222,26 @@ catches that (`continue-on-error`) and only emits a warning, so it never turns
 red and never blocks the repo. Re-run the workflow (or push to `site/`) after
 enabling Pages and the site goes live on the first run.
 
+### Troubleshooting: "Pages on this repository are disabled"
+
+RustOS lives in the `EZdev0` **organization**, so there are two switches, and
+the repository one cannot overrule the organization one:
+
+| Gate | Where | Symptom if closed |
+| --- | --- | --- |
+| Organization policy | Organization → Settings → Access → **Member privileges** → *Pages creation* → **Public** | repo *Settings → Pages* shows `Pages on this repository are disabled. Please contact your organization administrators` |
+| Repository source | *Settings → Pages → Build and deployment → Source: **GitHub Actions*** | the Pages workflow logs `Get Pages site failed` and skips the deploy |
+
+The organization policy applies to every repository of the organization and is
+not bypassed by repository admin rights, so an owner has to tick **Public** and
+save once. Both settings are UI-only for us: `POST /repos/…/pages` and
+`PATCH /orgs/EZdev0` answer `403 Resource not accessible by integration` with
+the token the automation runs under, which is why this stays a manual step.
+
+Order of operations: organization policy first, then the repository source,
+then re-run the Pages workflow — otherwise the workflow still skips and the
+site stays unpublished.
+
 The build job also stamps the newest release tag into the header badge
 (`gh api repos/<owner>/<repo>/releases/latest`), so the version shown on the
 site cannot drift from the actual release.
