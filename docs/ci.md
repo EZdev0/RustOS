@@ -116,6 +116,19 @@ allocation), so `tools/rustos.py qemu` can distinguish three outcomes:
 * `[PANIC]`/`Exception`/`triple fault` markers → a regression,
 * banner without markers → pass.
 
+### Supply chain: every action is pinned to a commit SHA
+
+All `uses:` references in `.github/workflows/*.yml` point at a 40-character
+commit SHA with the human-readable tag in a trailing comment
+(`actions/checkout@3d3c42e5… # v7`). A mutable tag — `@v7`, and especially
+`dtolnay/rust-toolchain@master` — lets the code that runs with repository write
+permissions change without a commit here; a SHA cannot move.
+
+`python3 tools/rustos.py docs` enforces it (`check_action_pins`), so a new
+`uses: …@v9` fails the gate instead of quietly shipping. Dependabot's
+`github-actions` ecosystem still proposes the updates, which arrive as SHA bumps
+with a matching comment.
+
 ### Dependabot config is owned by the repository, not by a workflow
 
 `.github/workflows/dependabot.yml` used to `cat >` a fresh config on every

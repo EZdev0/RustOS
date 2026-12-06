@@ -175,7 +175,7 @@ python3 tools/rustos.py verify --full # additionally lints the kernel target
   rendered display lists from Python (inside the page, no empty commands, text
   flows top-down, no overlapping runs, nothing truncated) over nine fixtures.
 * `builder`: CPUID feature detection tests.
-* `tools/tests`: 71 tests for the build tool (manifest parsing, image validation,
+* `tools/tests`: 75 tests for the build tool (manifest parsing, image validation,
   serial-log scanning, documentation gate, render probe).
 * Kernel: boot-tested in QEMU on every push — three times: without network
   hardware, with an `e1000` and with an `rtl8139`. The serial log must contain

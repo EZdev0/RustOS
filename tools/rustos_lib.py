@@ -397,6 +397,33 @@ def test_count_consistency(root: Path) -> list[str]:
     return list(dict.fromkeys(problems))
 
 
+def check_action_pins(root: Path) -> list[str]:
+    """Every remote action in a workflow must be pinned to a full commit SHA.
+
+    A mutable tag (`@v7`, `@master`) means the code that runs with repository
+    write permissions can change without a commit in this repository. Pinning is
+    only useful if it stays pinned, hence this check.
+    """
+    problems: list[str] = []
+    workflows = root / ".github" / "workflows"
+    if not workflows.is_dir():
+        return problems
+    for path in sorted(workflows.glob("*.yml")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            match = re.match(r"\s*(?:- )?uses:\s*([^\s@]+)@(\S+)", line)
+            if not match:
+                continue
+            action, reference = match.group(1), match.group(2)
+            if action.startswith("./"):
+                continue
+            if re.fullmatch(r"[0-9a-f]{40}", reference):
+                continue
+            problems.append(
+                f"{path.name}:{number}: {action}@{reference} is not pinned to a 40-char SHA"
+            )
+    return problems
+
+
 def check_doc_index(root: Path) -> list[str]:
     """Every `docs/*.md` must be reachable from the documentation index."""
     docs_dir = root / "docs"

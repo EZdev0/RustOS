@@ -379,6 +379,41 @@ class HostTestCountTests(unittest.TestCase):
         self.assertEqual(lib.test_count_consistency(root), [])
 
 
+class ActionPinTests(unittest.TestCase):
+    """Workflow actions are pinned to a commit SHA, not to a mutable tag."""
+
+    def _workflow(self, tmp: str, body: str) -> Path:
+        root = Path(tmp)
+        wf = root / ".github" / "workflows"
+        wf.mkdir(parents=True)
+        (wf / "ci.yml").write_text(body, encoding="utf-8")
+        return root
+
+    def test_pinned_action_is_accepted(self):
+        sha = "a" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._workflow(
+                tmp, f"jobs:\n  x:\n    steps:\n      - uses: actions/checkout@{sha} # v7\n"
+            )
+            self.assertEqual(lib.check_action_pins(root), [])
+
+    def test_local_action_is_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._workflow(tmp, "steps:\n  - uses: ./.github/actions/build\n")
+            self.assertEqual(lib.check_action_pins(root), [])
+
+    def test_tag_pin_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._workflow(tmp, "steps:\n  - uses: actions/checkout@v7\n")
+            problems = lib.check_action_pins(root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("actions/checkout@v7", problems[0])
+
+    def test_repository_workflows_are_pinned(self):
+        root = Path(__file__).resolve().parents[2]
+        self.assertEqual(lib.check_action_pins(root), [])
+
+
 class RunCommandTests(unittest.TestCase):
     def test_missing_binary_returns_127(self):
         code, output = lib.run_command(["definitely-not-a-binary-xyz"], Path("."))
