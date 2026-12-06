@@ -2,10 +2,11 @@
 //! simple compound selectors (`tag`, `.class`, `#id`, combinations) and applied
 //! in specificity order (tag < class < id).
 //!
-//! Documented limitations: no descendant/child/sibling combinators (the last
-//! compound selector is used as the subject), no `@media` evaluation (the block
-//! is skipped), no pseudo-classes (they are stripped), no `!important`, no
-//! shorthand expansion beyond `margin`/`padding`.
+//! Documented limitations: combinators are not evaluated — only the **right-most
+//! compound** of a complex selector is used as the subject, so `.nav a` styles
+//! every `a` and `#main p` every `p` (ancestor conditions are ignored). No
+//! `@media` evaluation (the block is skipped), no pseudo-classes (they are
+//! stripped), no `!important`, no shorthand expansion beyond `margin`/`padding`.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -15,6 +16,13 @@ use crate::style::Style;
 
 /// Upper bound on rules kept per document (protects the 16 MiB heap).
 pub const MAX_RULES: usize = 256;
+
+/// Is this character a combinator? `>`/`+`/`~` are explicit ones and ASCII
+/// whitespace is the descendant combinator. Only the right-most compound of a
+/// complex selector is used as the subject, so all of them split equally.
+fn is_combinator(character: char) -> bool {
+    matches!(character, '>' | '+' | '~') || character.is_ascii_whitespace()
+}
 
 /// One compound selector, e.g. `div.notice#main`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -30,9 +38,12 @@ pub struct Selector {
 impl Selector {
     /// Parse a single compound selector; `None` for the empty selector.
     pub fn parse(input: &str) -> Option<Self> {
-        // Combinators are not supported: the right-most compound is the subject.
+        // Combinators are not evaluated: the right-most compound is the subject.
+        // Whitespace *is* the descendant combinator, so it has to split too —
+        // otherwise `.nav a` would be read as one compound (`a.nav`) and the
+        // rule would silently match the wrong elements.
         let subject = input
-            .rsplit(['>', '+', '~'])
+            .rsplit(is_combinator)
             .find(|part| !part.trim().is_empty())?;
         // Drop pseudo-classes/pseudo-elements (`a:hover`, `p::first-line`).
         let subject = subject.split(':').next().unwrap_or("");
@@ -311,6 +322,12 @@ mod tests {
     fn handles_combinators_and_pseudos() {
         let descendant = Selector::parse("nav ul li").expect("selector");
         assert_eq!(descendant.tag.as_deref(), Some("li"));
+        let child = Selector::parse("div > p").expect("selector");
+        assert_eq!(child.tag.as_deref(), Some("p"));
+        let adjacent = Selector::parse("h1 + p").expect("selector");
+        assert_eq!(adjacent.tag.as_deref(), Some("p"));
+        let sibling = Selector::parse("h1 ~ p").expect("selector");
+        assert_eq!(sibling.tag.as_deref(), Some("p"));
         let pseudo = Selector::parse("a:hover").expect("selector");
         assert_eq!(pseudo.tag.as_deref(), Some("a"));
         assert!(pseudo.matches(&element("a", &[])));
@@ -396,5 +413,56 @@ mod tests {
         }
         let sheet = StyleSheet::parse_many(&[css]);
         assert!(sheet.len() <= MAX_RULES);
+    }
+
+    #[test]
+    fn descendant_selector_uses_only_the_rightmost_compound() {
+        // Regression: whitespace must split like a combinator, otherwise
+        // `.nav a` became the compound `a.nav` and almost never matched.
+        let selector = Selector::parse(".nav a").expect("selector");
+        assert_eq!(selector.tag.as_deref(), Some("a"));
+        assert!(
+            selector.classes.is_empty(),
+            "ancestor class must not survive"
+        );
+        assert!(selector.matches(&element("a", &[])));
+        // After the fix every `a` matches, whether or not it carries the class
+        // that used to be (wrongly) required on the element itself.
+        assert!(selector.matches(&element("a", &[("class", "nav")])));
+
+        // …and the same for an id ancestor and a deeper chain.
+        let by_id = Selector::parse("#main p").expect("selector");
+        assert_eq!(by_id.tag.as_deref(), Some("p"));
+        assert!(by_id.id.is_none());
+        let deep = Selector::parse("body > div.content ul li.item").expect("selector");
+        assert_eq!(deep.tag.as_deref(), Some("li"));
+        assert_eq!(deep.classes, vec!["item".to_string()]);
+    }
+
+    #[test]
+    fn descendant_class_rule_styles_the_child_not_the_ancestor() {
+        let sheet = StyleSheet::parse_many(&[String::from(".nav a{color:red}")]);
+        let mut link = Style::default();
+        sheet.apply(&element("a", &[]), &mut link);
+        assert_eq!(link.color, Some(crate::color::Color::rgb(255, 0, 0)));
+
+        // The container itself is not an `a`, so it must stay untouched.
+        let mut container = Style::default();
+        sheet.apply(&element("div", &[("class", "nav")]), &mut container);
+        assert_eq!(container.color, None);
+    }
+
+    #[test]
+    fn specificity_is_computed_from_the_subject_compound_only() {
+        // Combinators add no weight (CSS Selectors 4): `.a b` and `b` are equal.
+        let descendant = Selector::parse(".a b").unwrap().specificity();
+        let plain = Selector::parse("b").unwrap().specificity();
+        let compound = Selector::parse("b.c").unwrap().specificity();
+        assert_eq!(descendant, plain);
+        assert!(descendant < compound);
+        let wildcard = Selector::parse("*").expect("selector");
+        assert_eq!(wildcard, Selector::default());
+        // Whitespace-only input is not a selector.
+        assert_eq!(Selector::parse("  \t "), None);
     }
 }

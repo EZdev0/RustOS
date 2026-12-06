@@ -27,7 +27,7 @@ jobs:
 
     steps:
       - name: 📥 Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: 🦀 Setup Rust Nightly Toolchain
         uses: dtolnay/rust-toolchain@7c8d7d138f5c09cef361f8214cf96882cd029cdb # nightly
@@ -36,7 +36,7 @@ jobs:
           targets: x86_64-unknown-none
 
       - name: 📦 Cache Cargo Registry & Build
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
@@ -45,6 +45,11 @@ jobs:
           key: ${{ runner.os }}-cargo-rustos-${{ hashFiles('**/Cargo.toml') }}
 
       - name: 🧐 Clippy Checks (Deep Testing)
+        # Tolerant *on purpose*: a failure here must still produce a log and an
+        # AI-written issue. The `id` makes the outcome readable in the job
+        # summary below; the blocking gate is `✅ RustOS Verify` (verify.yml),
+        # which runs the same checks strictly.
+        id: clippy
         shell: bash
         continue-on-error: true
         env:
@@ -58,6 +63,7 @@ jobs:
           fi
 
       - name: 🧪 Cargo Test (Deep Testing)
+        id: tests
         shell: bash
         continue-on-error: true
         run: |
@@ -93,6 +99,24 @@ jobs:
             echo "Compilation failed after 3 attempts."
             exit 1
           fi
+
+      - name: 🧾 Tolerant checks summary
+        # `continue-on-error` swallows the failure *state*, so without this step
+        # the run looks fully green even when clippy or the tests failed.
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### 🧾 Tolerant diagnostics (not the gate)"
+            echo ""
+            echo "| step | outcome |"
+            echo "| --- | --- |"
+            echo "| clippy | ${{ steps.clippy.outcome }} |"
+            echo "| cargo test | ${{ steps.tests.outcome }} |"
+            echo ""
+            echo "Blocking gate for this commit: **✅ RustOS Verify** (verify.yml)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "clippy=${{ steps.clippy.outcome }} tests=${{ steps.tests.outcome }}"
 
       - name: 🔬 QEMU Integration Test (Headless Boot-Test)
         if: runner.os == 'Linux'
@@ -185,7 +209,7 @@ jobs:
           fi
 
       - name: 📦 Upload OS Disk Image Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: RustOS-Limbo-Image-${{ matrix.os }}
@@ -206,10 +230,10 @@ jobs:
 
     steps:
       - name: 📥 Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: 📥 Download the image that will be released
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: RustOS-Limbo-Image-ubuntu-latest
           path: target
@@ -237,7 +261,7 @@ jobs:
 
       - name: 📤 Upload serial logs
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RustOS-Network-Boot-Logs
           path: |
@@ -257,7 +281,7 @@ jobs:
 
     steps:
       - name: 📥 Download OS Image
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: RustOS-Limbo-Image-ubuntu-latest
           path: .
@@ -294,7 +318,7 @@ jobs:
           cat $REPORT
 
       - name: 📦 Upload Analysis Report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RustOS-Analysis-Report
           path: rustos-analysis-report.txt
@@ -419,7 +443,7 @@ jobs:
           exit 1
 
       - name: 📥 Download all artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
         continue-on-error: true

@@ -26,30 +26,41 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository on Node 24
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
-      - name: Auto-Create Native .github/dependabot.yml in Correct Parent Folder
+      - name: Ensure .github/dependabot.yml exists (never overwrite it)
         shell: bash
         run: |
-          cat << 'EOF' > .github/dependabot.yml
+          # This step used to `cat > .github/dependabot.yml` on every weekly run
+          # and then push the result to main. Any reviewed change (an extra
+          # ecosystem, grouping, ignore rules) was silently reverted within a
+          # week. The file is now only created when it is missing; an existing
+          # file is validated instead.
+          config=.github/dependabot.yml
+          mkdir -p .github
+          if [ -f "$config" ]; then
+            echo "Keeping the existing $config ($(wc -l < "$config") lines)."
+            if ! grep -qx 'version: 2' "$config"; then
+              echo "::error::$config is missing the 'version: 2' header"
+              exit 1
+            fi
+            ecosystems=$(grep -c 'package-ecosystem:' "$config" || true)
+            if [ "$ecosystems" -lt 1 ]; then
+              echo "::error::$config declares no package-ecosystem entry"
+              exit 1
+            fi
+            if ! grep -q 'package-ecosystem: "github-actions"' "$config"; then
+              echo "::warning::$config has no github-actions ecosystem; action pins will go stale"
+            fi
+            echo "Found $ecosystems update entries."
+          else
+            cat > "$config" <<'EOF'
           version: 2
           updates:
             - package-ecosystem: "cargo"
               directory: "/"
-              schedule:
-                interval: "weekly"
-              open-pull-requests-limit: 5
-
-            - package-ecosystem: "cargo"
-              directory: "/kernel"
-              schedule:
-                interval: "weekly"
-              open-pull-requests-limit: 5
-
-            - package-ecosystem: "cargo"
-              directory: "/builder"
               schedule:
                 interval: "weekly"
               open-pull-requests-limit: 5
@@ -60,18 +71,29 @@ jobs:
                 interval: "weekly"
               open-pull-requests-limit: 5
           EOF
+            echo "Created $config."
+          fi
 
-          # Remove Cargo.lock from .gitignore so Dependabot can scan locked versions
-          if [ -f ".gitignore" ]; then
-            sed -i '/^Cargo\.lock$/d' .gitignore
+          # Dependabot resolves Cargo versions from the committed lockfile. The
+          # old script `sed`-deleted a `.gitignore` rule for it instead, which
+          # would have silently broken scanning if anyone re-added the rule, and
+          # it did nothing at all once Cargo.lock was tracked.
+          if ! git ls-files --error-unmatch Cargo.lock >/dev/null 2>&1; then
+            echo "::error::Cargo.lock is not tracked; Dependabot would resolve against nothing."
+            exit 1
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if ! git diff --quiet; then
-            git add .github/dependabot.yml .gitignore
-            git commit -m "ci(dependabot): auto-install .github/dependabot.yml in root .github directory"
+          # `git diff --quiet` ignores untracked files, so the freshly created
+          # config used to be left uncommitted. Stage first, then inspect the
+          # index instead.
+          git add "$config"
+          if git diff --cached --quiet; then
+            echo "No change to $config - nothing to commit."
+          else
+            git commit -m "ci(dependabot): create .github/dependabot.yml (only when missing)"
             git push origin HEAD:main || true
           fi
 
@@ -84,7 +106,7 @@ jobs:
           rustup target add x86_64-unknown-none
 
       - name: Restore shared RustOS Cargo cache on Node 24
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry/index/
@@ -123,7 +145,7 @@ jobs:
 
       - name: Guaranteed PR Creation for Dependency & Lockfile Sync
         if: always() && env.CREATED_DEPS_BRANCH != ''
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const fs = require('fs');

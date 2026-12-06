@@ -19,14 +19,17 @@ use rustos_web::{FetchState, LayoutOptions, PageEngine, Url};
 
 /// Height of the URL/status chrome at the top of the window.
 const TOOLBAR_HEIGHT: usize = 44;
-/// Cap for a single page body (the kernel heap is 16 MiB in total).
+/// Cap for the body buffered by the network stack (the kernel heap is 16 MiB).
+///
+/// This is the *socket* budget, not the parser budget: a larger body makes
+/// `start_http_request_raw` abandon the transfer with `HttpState::Failed`, so a
+/// server that keeps sending cannot fill the heap. `rustos-web`'s parser cap
+/// (`engine::MAX_PAGE_BYTES`, 2 MiB) is deliberately larger — the kernel is the
+/// tighter layer and the only one that can see the heap.
 const MAX_PAGE_BYTES: usize = 1_500_000;
 /// Chunks consumed per `update()` call so the executor stays responsive.
 const CHUNKS_PER_UPDATE: usize = 16;
 
-/// Static host table used until a DNS client exists.
-///
-/// These entries can drift; the URL bar accepts a numeric IP at any time.
 /// Result of a name lookup for the URL bar.
 enum HostLookup {
     /// A usable IPv4 address.
@@ -94,6 +97,40 @@ impl BrowserApp {
                 self.status = String::from(error.message());
             }
         }
+    }
+
+    /// Follow the link under a click inside the page area.
+    ///
+    /// The event coordinates are window-relative and the page starts below the
+    /// toolbar, so the toolbar height is subtracted and the scroll offset added
+    /// to reach page coordinates. A click outside a link, on the toolbar or on
+    /// empty space does nothing.
+    fn follow_link_at(&mut self, x: usize, y: usize) {
+        if y < TOOLBAR_HEIGHT {
+            return;
+        }
+        let page_y = y as i32 - TOOLBAR_HEIGHT as i32 + self.scroll_y;
+        let href = match self
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.link_at(x as i32, page_y))
+        {
+            Some(href) => String::from(href),
+            None => return,
+        };
+        let url = match self
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.resolve_href(&href))
+        {
+            Some(url) => url,
+            None => {
+                self.status = String::from("Unsupported link");
+                return;
+            }
+        };
+        self.status = String::from("Following link");
+        self.open(&url.display());
     }
 
     /// Follow a link (used by the click handler and the terminal).
@@ -495,7 +532,8 @@ impl App for BrowserApp {
             Event::MouseScroll { delta } => {
                 self.scroll_by(delta * 24, 400);
             }
-            Event::MouseClick { .. } | Event::MouseLongPress { .. } => {}
+            Event::MouseClick { x, y } => self.follow_link_at(x, y),
+            Event::MouseLongPress { .. } => {}
             Event::KeyCode(_) => {}
             Event::KeyPress(character) => match character {
                 '\n' => self.navigate(),

@@ -323,6 +323,97 @@ class CommandPlanTests(unittest.TestCase):
         self.assertIn(lib.KERNEL_TARGET, argv)
 
 
+class HostTestCountTests(unittest.TestCase):
+    """The documented test counts are derived from the sources, not copied."""
+
+    def _tree(self, tmp: str) -> Path:
+        root = Path(tmp)
+        (root / "rustos-web" / "src").mkdir(parents=True)
+        (root / "rustos-web" / "src" / "a.rs").write_text(
+            "#[test]\nfn a() {}\n#[test]\nfn b() {}\n", encoding="utf-8"
+        )
+        (root / "rustos-web" / "tests").mkdir()
+        (root / "rustos-web" / "tests" / "contract.rs").write_text(
+            "#[test]\nfn c() {}\n", encoding="utf-8"
+        )
+        (root / "tools" / "tests").mkdir(parents=True)
+        (root / "tools" / "tests" / "test_x.py").write_text(
+            "class T:\n    def test_one(self):\n        pass\n", encoding="utf-8"
+        )
+        (root / "README.md").write_text(
+            "Zero dependencies (2 tests), and more.\n", encoding="utf-8"
+        )
+        return root
+
+    def test_counts_come_from_the_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            counts = lib.count_host_tests(self._tree(tmp))
+        self.assertEqual(counts, {"lib": 2, "contract": 1, "python": 1})
+
+    def test_matching_claim_is_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp)
+            root.joinpath("README.md").write_text(
+                "unit tested on the host (2 tests)\n", encoding="utf-8"
+            )
+            self.assertEqual(lib.test_count_consistency(root), [])
+
+    def test_stale_claim_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp)
+            root.joinpath("README.md").write_text(
+                "unit tested on the host (99 tests)\n", encoding="utf-8"
+            )
+            problems = lib.test_count_consistency(root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("99", problems[0])
+
+    def test_broken_counter_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "rustos-web" / "src").mkdir(parents=True)
+            self.assertTrue(lib.test_count_consistency(root))
+
+    def test_repository_claims_are_consistent(self):
+        root = Path(__file__).resolve().parents[2]
+        self.assertEqual(lib.test_count_consistency(root), [])
+
+
+class ActionPinTests(unittest.TestCase):
+    """Workflow actions are pinned to a commit SHA, not to a mutable tag."""
+
+    def _workflow(self, tmp: str, body: str) -> Path:
+        root = Path(tmp)
+        wf = root / ".github" / "workflows"
+        wf.mkdir(parents=True)
+        (wf / "ci.yml").write_text(body, encoding="utf-8")
+        return root
+
+    def test_pinned_action_is_accepted(self):
+        sha = "a" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._workflow(
+                tmp, f"jobs:\n  x:\n    steps:\n      - uses: actions/checkout@{sha} # v7\n"
+            )
+            self.assertEqual(lib.check_action_pins(root), [])
+
+    def test_local_action_is_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._workflow(tmp, "steps:\n  - uses: ./.github/actions/build\n")
+            self.assertEqual(lib.check_action_pins(root), [])
+
+    def test_tag_pin_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._workflow(tmp, "steps:\n  - uses: actions/checkout@v7\n")
+            problems = lib.check_action_pins(root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("actions/checkout@v7", problems[0])
+
+    def test_repository_workflows_are_pinned(self):
+        root = Path(__file__).resolve().parents[2]
+        self.assertEqual(lib.check_action_pins(root), [])
+
+
 class RunCommandTests(unittest.TestCase):
     def test_missing_binary_returns_127(self):
         code, output = lib.run_command(["definitely-not-a-binary-xyz"], Path("."))

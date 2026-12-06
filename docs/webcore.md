@@ -5,7 +5,7 @@ the compositor can blit. It is `#![no_std]` (with `alloc`), has **zero
 dependencies**, forbids `unsafe`, and runs its unit tests on the host.
 
 ```bash
-cargo test -p rustos-web --lib   # 83 tests, no QEMU, no bare-metal target
+cargo test -p rustos-web --lib   # 92 tests, no QEMU, no bare-metal target
 ```
 
 ---
@@ -15,12 +15,29 @@ cargo test -p rustos-web --lib   # 83 tests, no QEMU, no bare-metal target
 | Module | Responsibility | Key limits |
 | --- | --- | --- |
 | `url` | parse/normalise `http://` URLs, resolve relative references, `Host:` header | 2048 chars |
-| `http` | incremental response decoder (status line, headers, `Content-Length`, chunked, until-close), request encoder, charset decoding | 16 KiB headers, configurable body cap |
+| `http` | incremental response decoder (status line, headers, `Content-Length`, chunked, until-close), request encoder, charset decoding | 16 KiB headers, 2 MiB body cap |
 | `html` | forgiving tokenizer + tree builder, entity decoding, `<title>`/`<style>` capture | depth 64, 20 000 nodes, iterative parsing |
 | `style` | UA stylesheet, `style="…"` declaration parser (integer only) | 512 px lengths |
 | `stylesheet` | `<style>` parsing, tag/`.class`/`#id` selectors, specificity order | 256 rules |
 | `layout` | block/inline layout, word wrap, lists, tables, `pre`, `hr`, `img` placeholders → `Vec<DrawCmd>` | 20 000 commands, 200 000 px page height |
 | `engine` | `PageEngine`: one load = request → chunks → document → cached layout, redirects, status text | 4 redirects, 2 MiB body |
+
+### Memory budgets, layer by layer
+
+Four caps exist, because the layers have different information:
+
+| Layer | Constant | Value | On overflow |
+| --- | --- | --- | --- |
+| kernel socket buffer | `kernel/src/desktop/browser.rs::MAX_PAGE_BYTES` | 1 500 000 B | transfer abandoned, `HttpState::Failed` |
+| decoder default | `rustos-web/src/http.rs::DEFAULT_MAX_BODY_BYTES` | 2 MiB | `Response::truncated = true` |
+| engine page cap | `rustos-web/src/engine.rs::MAX_PAGE_BYTES` | 2 MiB | parser stops, `truncated` |
+| kernel response default | `kernel/src/network/mod.rs::DEFAULT_MAX_RESPONSE_BYTES` | 4 MiB | unused by the browser |
+
+The kernel is the tightest layer because it is the only one that can see the
+16 MiB heap; the decoder default used to be 1 MiB and therefore clipped bodies at
+half the page budget without saying so. `http::DEFAULT_MAX_BODY_BYTES` is now
+equal to `engine::MAX_PAGE_BYTES`, and an engine unit test fails if it ever drops
+below it.
 
 ## Supported HTML
 
@@ -46,9 +63,18 @@ textarea form label`.
 Selectors: `tag`, `.class`, `#id`, compounds (`div.notice#main`), comma lists.
 Specificity order: tag < class < id; inline `style=` wins over everything.
 
+Complex selectors (`.nav a`, `div > p`, `ul li.item`, `h1 + p`) are **not
+evaluated**: every combinator — including the whitespace of the descendant
+combinator — only delimits, and the right-most compound is used as the subject.
+So `.nav a` styles *every* `a` in the document, not only links inside the
+navigation, and `#main p` styles every `p`. Combinators add no specificity
+(CSS Selectors 4), which matches this model. A `font-family` declaration is
+accepted and ignored: there is exactly one 8x8 bitmap font, so metrics are
+monospace-only.
+
 Not supported (silently ignored, never fatal): `@media` evaluation (blocks are
-skipped), pseudo-classes, attribute selectors, combinators (the right-most
-compound is used), `!important`, `content`, flexbox/grid, transforms.
+skipped), pseudo-classes, attribute selectors, combinators as conditions,
+`!important`, `content`, flexbox/grid, transforms.
 
 ## Drawing contract
 
@@ -58,6 +84,23 @@ pub enum DrawCmd {
     Text { x: i32, y: i32, scale: u8, bold: bool, color: Color, text: String },
 }
 ```
+
+Links are a *parallel* list rather than a field of `DrawCmd`, so the display
+list stays exactly as simple for the compositor and for
+`tools/webprobe.py` (which validates the dumped commands):
+
+```rust
+pub struct LinkBox { x: i32, y: i32, w: u32, h: u32, href: String }
+// Layout::links: Vec<LinkBox>   (≤ MAX_LINKS = 4096)
+// Layout::hyperlink_at(x, y) -> Option<&str>
+// PageEngine::link_at(x, y) / PageEngine::resolve_href(href) -> Option<Url>
+```
+
+Every text run of an `<a href>` becomes one box per line it occupies, in page
+coordinates; a wrapped link therefore yields several boxes with the same href.
+The kernel converts a click to page coordinates
+(`page_y = rel_y - TOOLBAR_HEIGHT + scroll`) and calls `BrowserApp::open` with
+the resolved URL. Anchors without `href` (`<a name=…>`) are not clickable.
 
 * Coordinates are absolute page pixels; the app subtracts the scroll offset.
 * Glyph advance is exactly `8 * scale` px, so the compositor can draw text with

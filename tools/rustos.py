@@ -122,6 +122,8 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
 
     problems = lib.profile_consistency(ROOT)
     problems += lib.check_doc_index(ROOT)
+    problems += lib.test_count_consistency(ROOT)
+    problems += lib.check_action_pins(ROOT)
     broken = lib.check_markdown_links(ROOT, lib.iter_docs(ROOT))
     say(f"  docs        : {len(broken)} broken links, {len(problems)} consistency issues")
     for problem in broken + problems:
@@ -162,6 +164,8 @@ def run_docs(report: lib.Report) -> bool:
     problems = lib.check_markdown_links(ROOT, lib.iter_docs(ROOT))
     problems += lib.profile_consistency(ROOT)
     problems += lib.check_doc_index(ROOT)
+    problems += lib.test_count_consistency(ROOT)
+    problems += lib.check_action_pins(ROOT)
     if problems:
         say("\n".join(f"  ! {problem}" for problem in problems))
         report.add(lib.CheckResult("docs", False, f"{len(problems)} problems"))

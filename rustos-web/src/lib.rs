@@ -63,5 +63,5 @@ pub use color::Color;
 pub use engine::{error_page, FetchState, PageEngine, MAX_PAGE_BYTES, MAX_REDIRECTS};
 pub use html::{Document, Node, NodeKind};
 pub use http::{HttpError, Response, ResponseParser};
-pub use layout::{layout_document, DrawCmd, Layout, LayoutOptions};
+pub use layout::{layout_document, DrawCmd, Layout, LayoutOptions, LinkBox, MAX_LINKS};
 pub use url::{Url, UrlError};

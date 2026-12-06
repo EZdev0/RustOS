@@ -46,7 +46,7 @@ jobs:
       clippy_status: ${{ steps.sec_scan.outputs.clippy_status }}
     steps:
       - name: Checkout repository with full git history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -60,7 +60,7 @@ jobs:
           rustup target add x86_64-unknown-none
 
       - name: Cache Cargo registry and build artifacts on Node 24
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry/index/
@@ -118,13 +118,13 @@ jobs:
 
       - name: Upload Gitleaks SARIF report on Node 24
         if: always() && hashFiles('gitleaks.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
         with:
           sarif_file: gitleaks.sarif
 
       - name: Upload all PR Security and Compiler Logs as Artifact
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: rustos-pr-security-and-compiler-logs
           path: pr_logs/
@@ -152,7 +152,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout Pull Request Head Branch on Node 24
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -166,7 +166,7 @@ jobs:
           rustup target add x86_64-unknown-none
 
       - name: Restore Cargo cache on Node 24
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry/index/
@@ -178,7 +178,7 @@ jobs:
             rustos-cargo-v5-
 
       - name: Fetch All PR Files, Diff Hunks and Commits via GitHub API
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const fs = require('fs');
@@ -217,7 +217,7 @@ jobs:
             }, null, 2));
 
       - name: Cache Local Tool-Calling LLM Weights on Node 24
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.ollama
           key: rustos-local-llm-${{ env.LOCAL_TOOL_MODEL }}-v2
@@ -544,7 +544,7 @@ jobs:
           EOF
 
       - name: "Agent 4: Publish Pre-Verified 1-Click Suggestions and Full PR Report"
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
           LEAKS_STATUS: ${{ needs.agent-1-security-and-leaks.outputs.leaks_status }}
           AUDIT_STATUS: ${{ needs.agent-1-security-and-leaks.outputs.audit_status }}

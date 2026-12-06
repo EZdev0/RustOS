@@ -7,8 +7,8 @@ RustOS has two GitHub Actions workflows with different jobs:
 | ✅ **RustOS Verify** | `.github/workflows/verify.yml` | hard gate: formatting, lints, tests, docs, boot | **yes** (required check `verify`) |
 | 🦀 **RustOS Master Pipeline** | `.github/workflows/build.yml` | images, analysis report, releases, AI reporter | no (reporting/publishing) |
 | 🌐 **Pages** | `.github/workflows/pages.yml` | publishes the static site in `site/` | no |
-| 🔄 Dependabot Auto-Installer | `.github/workflows/dependabot.yml` | dependency + security updates | no |
-| 🤖 Multi-agent workflows | `.github/workflows/rustos-*.yml`, `ules-brainstormer-orchestrator.yml`, `jules-owner-single-session.yml` | issue/PR automation, local-LLM tooling | no |
+| 🔄 Dependabot Auto-Installer | `.github/workflows/dependabot.yml` | creates the Dependabot config only when missing, then audits workspace crates | no |
+| 🤖 Multi-agent workflows | `.github/workflows/rustos-*.yml`, `jules-brainstormer-orchestrator.yml`, `jules-owner-single-session.yml` | issue/PR automation, local-LLM tooling | no |
 
 ## Why two pipelines?
 
@@ -17,6 +17,13 @@ The master pipeline is intentionally *tolerant*: it runs clippy and tests with
 capture, and an AI-written issue. The side effect is that **a clippy or test
 failure cannot turn that pipeline red** — it reports success and only opens an
 issue. That is a reasonable release pipeline but a bad gate.
+
+The tolerant steps carry an `id` (`clippy`, `tests`) and a
+`🧾 Tolerant checks summary` step writes their outcomes into the job summary, so
+"green master pipeline, red verify" is visible in one place instead of being
+invisible. `build.yml` still cannot *block* on them — `continue-on-error` is what
+keeps the log/AI-issue path alive — which is exactly why the release job refuses
+to publish without a green **Verify** run for the same commit.
 
 `verify.yml` therefore re-runs the important checks in strict mode
 (`-D warnings`, no `continue-on-error`) and publishes a single required status
@@ -29,7 +36,11 @@ literal `\n` sequences.
 
 ```text
 tooling   python3 -m unittest discover -s tools/tests
-          python3 tools/rustos.py docs
+          python3 tools/rustos.py docs      (links; every docs/*.md indexed;
+                                             README profile claims; and the
+                                             documented test counts are derived
+                                             from the sources — a `83 tests`
+                                             claim fails once a 84th test exists)
           python3 tools/rustos.py doctor
 fmt       cargo fmt --all -- --check
 clippy    -p rustos-web -p builder --all-targets -- -D warnings
@@ -104,6 +115,35 @@ allocation), so `tools/rustos.py qemu` can distinguish three outcomes:
   kept separately as `target/qemu_serial-<model>.log`.
 * `[PANIC]`/`Exception`/`triple fault` markers → a regression,
 * banner without markers → pass.
+
+### Supply chain: every action is pinned to a commit SHA
+
+All `uses:` references in `.github/workflows/*.yml` point at a 40-character
+commit SHA with the human-readable tag in a trailing comment
+(`actions/checkout@3d3c42e5… # v7`). A mutable tag — `@v7`, and especially
+`dtolnay/rust-toolchain@master` — lets the code that runs with repository write
+permissions change without a commit here; a SHA cannot move.
+
+`python3 tools/rustos.py docs` enforces it (`check_action_pins`), so a new
+`uses: …@v9` fails the gate instead of quietly shipping. Dependabot's
+`github-actions` ecosystem still proposes the updates, which arrive as SHA bumps
+with a matching comment.
+
+### Dependabot config is owned by the repository, not by a workflow
+
+`.github/workflows/dependabot.yml` used to `cat >` a fresh config on every
+scheduled run and push it to `main`, which reverted any reviewed change (an extra
+ecosystem, grouping, ignore rules) within a week. It now creates the file only
+when it is missing, validates an existing one (`version: 2`, at least one
+`package-ecosystem`, warns when `github-actions` is absent), and fails when
+`Cargo.lock` is not tracked — Dependabot resolves Cargo versions from the
+committed lockfile. The old `sed` that deleted a `Cargo.lock` line from
+`.gitignore` is gone; it was a no-op that would have broken scanning if the rule
+ever came back.
+
+The root `cargo` entry (directory `/`) covers the whole workspace
+(`builder`, `kernel`, `rustos-web`), because all three are members of the root
+workspace and share one lockfile. The previous per-crate entries were redundant.
 
 ## Reproducing CI locally
 

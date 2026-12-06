@@ -277,6 +277,20 @@ impl PageEngine {
         self.layout.as_ref()
     }
 
+    /// The link target under page coordinates `(x, y)`, if any.
+    ///
+    /// Page coordinates are what the display list uses; the caller adds its
+    /// scroll offset first. The returned href is exactly as written in the
+    /// markup, so resolve it with [`PageEngine::resolve_href`].
+    pub fn link_at(&self, x: i32, y: i32) -> Option<&str> {
+        self.layout.as_ref()?.hyperlink_at(x, y)
+    }
+
+    /// Resolve an href from the current page against the page's own URL.
+    pub fn resolve_href(&self, href: &str) -> Option<Url> {
+        self.url.resolve(href).ok()
+    }
+
     /// Width the cached layout was computed for.
     pub fn layout_width(&self) -> u32 {
         self.layout_width
@@ -435,6 +449,32 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(engine.layout_width(), 400);
         assert!(engine.cached_layout().is_some());
+    }
+
+    #[test]
+    fn links_are_clickable_and_resolve_against_the_page() {
+        let mut engine = PageEngine::start(url("http://example.com/dir/page.html"));
+        let _ = engine.take_request();
+        engine.feed(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n\
+              <p><a href=\"../other.html\">next</a></p>",
+        );
+        engine.finish_stream();
+        let options = LayoutOptions {
+            width: 300,
+            dark_mode: false,
+        };
+        let anchor = engine
+            .layout(options)
+            .and_then(|layout| layout.links.first().cloned())
+            .expect("the page contains one link");
+        assert_eq!(anchor.href, "../other.html");
+        assert_eq!(
+            engine.link_at(anchor.x + 1, anchor.y + 1),
+            Some("../other.html")
+        );
+        let target = engine.resolve_href("../other.html").expect("resolved");
+        assert_eq!(target.path(), "/other.html");
     }
 
     #[test]

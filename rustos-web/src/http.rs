@@ -16,8 +16,13 @@ use crate::url::Url;
 
 /// Hard cap for the status line plus all headers.
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
-/// Default cap for a decoded response body (the browser can lower this).
-pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Default cap for a decoded response body.
+///
+/// This used to be 1 MiB while [`crate::engine::MAX_PAGE_BYTES`] is 2 MiB, so a
+/// caller that relied on the default silently clipped bodies at half the
+/// documented page budget. Keep it at least as large as the engine cap; the
+/// `default_parser_accepts_a_page_sized_body` test below fails if it drops.
+pub const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 const USER_AGENT: &str = "RustOS/0.3 (rustos-web; software framebuffer)";
 
@@ -645,6 +650,20 @@ mod tests {
         parser.finish().expect("finish");
         assert!(parser.is_complete());
         assert_eq!(parser.response().body, b"body");
+    }
+
+    #[test]
+    fn default_parser_accepts_a_page_sized_body() {
+        // Regression: the default cap was 1 MiB while `engine::MAX_PAGE_BYTES`
+        // is 2 MiB, so a 1.5 MiB page was cut in half at the decoder.
+        let mut parser = ResponseParser::default();
+        parser
+            .feed(b"HTTP/1.1 200 OK\r\nContent-Length: 1500000\r\n\r\n")
+            .expect("head");
+        parser.feed(&vec![b'x'; 1_500_000]).expect("body");
+        let response = parser.response();
+        assert!(!response.truncated);
+        assert_eq!(response.body.len(), 1_500_000);
     }
 
     #[test]
