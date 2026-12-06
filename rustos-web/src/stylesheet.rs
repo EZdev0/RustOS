@@ -42,7 +42,9 @@ impl Selector {
         // Whitespace *is* the descendant combinator, so it has to split too —
         // otherwise `.nav a` would be read as one compound (`a.nav`) and the
         // rule would silently match the wrong elements.
-        let subject = input.rsplit(is_combinator).find(|part| !part.trim().is_empty())?;
+        let subject = input
+            .rsplit(is_combinator)
+            .find(|part| !part.trim().is_empty())?;
         // Drop pseudo-classes/pseudo-elements (`a:hover`, `p::first-line`).
         let subject = subject.split(':').next().unwrap_or("");
         // Drop attribute selectors (`[href]`, `[type="x"]`).
@@ -419,7 +421,10 @@ mod tests {
         // `.nav a` became the compound `a.nav` and almost never matched.
         let selector = Selector::parse(".nav a").expect("selector");
         assert_eq!(selector.tag.as_deref(), Some("a"));
-        assert!(selector.classes.is_empty(), "ancestor class must not survive");
+        assert!(
+            selector.classes.is_empty(),
+            "ancestor class must not survive"
+        );
         assert!(selector.matches(&element("a", &[])));
         // After the fix every `a` matches, whether or not it carries the class
         // that used to be (wrongly) required on the element itself.
