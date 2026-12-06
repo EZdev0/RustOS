@@ -45,6 +45,11 @@ jobs:
           key: ${{ runner.os }}-cargo-rustos-${{ hashFiles('**/Cargo.toml') }}
 
       - name: 🧐 Clippy Checks (Deep Testing)
+        # Tolerant *on purpose*: a failure here must still produce a log and an
+        # AI-written issue. The `id` makes the outcome readable in the job
+        # summary below; the blocking gate is `✅ RustOS Verify` (verify.yml),
+        # which runs the same checks strictly.
+        id: clippy
         shell: bash
         continue-on-error: true
         env:
@@ -58,6 +63,7 @@ jobs:
           fi
 
       - name: 🧪 Cargo Test (Deep Testing)
+        id: tests
         shell: bash
         continue-on-error: true
         run: |
@@ -93,6 +99,24 @@ jobs:
             echo "Compilation failed after 3 attempts."
             exit 1
           fi
+
+      - name: 🧾 Tolerant checks summary
+        # `continue-on-error` swallows the failure *state*, so without this step
+        # the run looks fully green even when clippy or the tests failed.
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### 🧾 Tolerant diagnostics (not the gate)"
+            echo ""
+            echo "| step | outcome |"
+            echo "| --- | --- |"
+            echo "| clippy | ${{ steps.clippy.outcome }} |"
+            echo "| cargo test | ${{ steps.tests.outcome }} |"
+            echo ""
+            echo "Blocking gate for this commit: **✅ RustOS Verify** (verify.yml)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "clippy=${{ steps.clippy.outcome }} tests=${{ steps.tests.outcome }}"
 
       - name: 🔬 QEMU Integration Test (Headless Boot-Test)
         if: runner.os == 'Linux'

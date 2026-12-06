@@ -82,6 +82,34 @@ codegen-units = 8
 The committed release profile stays aggressive (`opt-level = 3`, `lto = "fat"`,
 `codegen-units = 1`) because the resulting image is what runs on the device.
 
+### Why `[profile.dev]` mirrors release
+
+`Cargo.toml` sets the same optimisation level for `dev` and `release`
+(`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`; only
+`release` adds `strip = "debuginfo"`). It looks redundant, but it is not:
+
+* the pipelines build the boot image with `cargo run --bin builder`, i.e. the
+  **dev** profile, and then boot *that* image in QEMU. A default, unoptimised
+  `opt-level = 0` build would put a different artifact under test than the one
+  shipped, and the 30 s QEMU budget is tuned for optimised code,
+* `panic = "abort"` in the kernel must match the image that runs — the panic
+  handler prints the `[PANIC]` marker the boot test greps for.
+
+Two Cargo behaviours are worth remembering (see the
+[Cargo Book, Profiles](https://doc.rust-lang.org/cargo/reference/profiles.html)):
+
+* **Tests, benchmarks, build scripts and proc macros ignore the `panic`
+  setting.** `panic = "abort"` in `[profile.dev]` therefore does *not* stop
+  `cargo test` from unwinding, and `#[should_panic]` keeps working,
+* profiles can be overridden locally in `.cargo/config.toml` (`[profile.dev]`) —
+  that is what the memory-constrained recipe above does, and it only affects
+  your machine.
+
+Making local iteration faster is therefore a deliberate, measurable change:
+switch the pipelines to `cargo run --release --bin builder`, then re-measure
+image size and QEMU boot time before relaxing `[profile.dev]`. Until then the
+duplication is cheaper than a build that behaves differently from the release.
+
 ## Adding a check
 
 1. put the logic in `tools/rustos_lib.py` as a pure function,
