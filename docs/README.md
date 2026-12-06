@@ -28,6 +28,7 @@ Start here, then follow the area you care about.
 | [ci.md](ci.md) | workflows, required checks, artifacts, the read-only AI failure reporter |
 | [status_analysis.md](status_analysis.md) | snapshot: CI/release/test state, the release pipeline's missing network test, open gaps and the recommended order |
 | [build_tooling.md](build_tooling.md) | `tools/rustos.py` reference, documentation gate, Termux/memory notes |
+| [../site/index.html](../site/index.html) | the published landing page (`site/`, deployed by `pages.yml`) |
 | [limbo.md](limbo.md) | running the image in Limbo on Android: machine settings, NIC choice, troubleshooting |
 | [../SECURITY.md](../SECURITY.md) | threat model and reporting process |
 | [../.jules/sentinel.md](../.jules/sentinel.md) | running log of found bugs and their prevention rules |
