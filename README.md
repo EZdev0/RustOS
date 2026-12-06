@@ -93,8 +93,15 @@ rustos-web/    browser engine core (no_std, zero dependencies, host-testable)
 builder/       host tool: compiles the kernel, links the bootloader, writes the image
 tools/         python build/verification tool + its unit tests
 docs/          architecture, browser research, CI, performance, tooling
-.github/       workflows (verify = hard gate, build = release pipeline)
+site/          the published landing page (GitHub Pages, no build step)
+.github/       workflows (verify = hard gate, build = release pipeline, pages = site)
 ```
+
+🌐 **Live site: <https://ezdev0.github.io/RustOS/>** — desktop, browser engine,
+network, architecture and the roadmap, animated and in English. Source:
+[`site/`](site/README.md); published by
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) on every change
+under `site/`. Deployment details: [docs/ci.md](docs/ci.md#the-pages-site).
 
 ### `kernel/` — the operating system
 

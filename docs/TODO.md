@@ -50,6 +50,11 @@ Living list. Order is "next first"; every item names the file that would change.
 
 ## P2 - tooling / CI
 
+- [ ] Check `site/` in `verify.yml`: `node --check site/assets/app.js`, that
+      every internal anchor and every linked doc exists, that no external
+      request is added besides the four status badges, and that `[data-reveal]`
+      content stays visible when scripts are blocked (`tools/site_check.py`,
+      mirroring what was done by hand so far)
 - [ ] Offline `cargo` mirror in the sandbox so the kernel can be compiled
       locally without the network (CI is currently the only kernel compiler)
 - [ ] Cache the compiled render probe between CI runs (`tools/webprobe.py`)
@@ -68,3 +73,28 @@ Living list. Order is "next first"; every item names the file that would change.
 - [ ] Localised UI strings (German/English switch)
 - [ ] `docs/limbo.md` screenshots
 - [ ] Save browser bookmarks to the ramdisk filesystem
+
+## Website — done and open (2026-12-06)
+
+Done:
+
+- [x] English landing page in `site/` — desktop mockup, boot timeline, browser
+      pipeline, network section, architecture diagram, quality gates, run-it tabs,
+      docs grid and roadmap (`site/index.html`, `site/assets/*`)
+- [x] themed `site/404.html`, SVG favicon, canonical/`og:url` for the live URL
+- [x] `.github/workflows/pages.yml`: publish `site/`, stamp the newest release tag
+      into the header, warn instead of failing while Pages is off
+- [x] GitHub Pages enabled (organization policy *Pages creation → Public* + repo
+      source *GitHub Actions*); live at <https://ezdev0.github.io/RustOS/>
+- [x] documentation for all of it (`docs/ci.md`, `site/README.md`, section 7 of
+      `docs/status_analysis.md`)
+
+Open:
+
+- [ ] custom domain (optional): *Organization → Settings → Pages → Add a verified
+      domain*, then a `site/CNAME` file and a DNS `CNAME` to
+      `ezdev0.github.io`; without a domain the `github.io` URL stays
+- [ ] screenshots of the real desktop for `site/` and `docs/limbo.md` (the site
+      currently illustrates the layout with CSS instead of a photo)
+- [ ] a German version of the page or a language switch (the repository language
+      is English, see `.agents/AGENTS.md`)

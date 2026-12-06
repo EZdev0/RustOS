@@ -46,10 +46,11 @@ no documentation.
 python3 -m unittest discover -s tools/tests -v
 ```
 
-44 tests cover byte formatting, manifest/profile parsing, MBR magic detection,
-serial-log scanning, annotation escaping (ANSI/%), markdown link extraction, the consistency gate, the command
-table, subprocess error handling (missing binary → 127, timeout → 124) and the
-CLI parser.
+66 tests cover byte formatting, manifest/profile parsing, MBR magic detection,
+serial-log scanning, annotation escaping (ANSI/%), markdown link extraction, the
+consistency gate, the command table, subprocess error handling (missing binary →
+127, timeout → 124), the render probe (`tools/webprobe.py`, skipped when `rustc`
+is absent) and the CLI parser.
 
 ## Nightly features without rustup (Termux)
 
