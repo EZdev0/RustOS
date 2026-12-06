@@ -1,32 +1,49 @@
 # RustOS website
 
-The static landing page for RustOS, published to GitHub Pages by
+The dependency-free product site for RustOS, published from `site/` by
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).
 
-```
+Live: **https://ezdev0.github.io/RustOS/**
+
+```text
 site/
-├── index.html          # the whole page: hero, desktop mockup, boot, engine,
-│                       # network, architecture, quality, run-it, docs
-├── 404.html            # themed not-found page (served by Pages)
+├── index.html          # semantic page structure and factual product copy
+├── 404.html            # themed GitHub Pages not-found page
 └── assets/
-    ├── styles.css      # design tokens, glass panels, animations, responsive
-    ├── app.js          # boot-log typewriter, counters, reveal, tabs, copy
+    ├── styles.css      # complete responsive design and reduced-motion mode
+    ├── app.js          # progressive interactions, no dependencies
     └── favicon.svg
 ```
 
-## Rules this page follows
+## Experience
 
-* **No build step, no dependencies.** Plain HTML/CSS/JS, inline SVG, system
-  fonts. It renders identically from `file://`, a local server and Pages.
-* **No CDN, no webfonts, no analytics, no tracking.** The only outbound
-  requests are the four GitHub-hosted status badges in the quality section
-  (they stay blank offline and are marked `loading="lazy"`); everything else —
-  icons, logo, diagram, syntax colours — is inline SVG or CSS.
-* **Facts come from the repository.** Line counts, test counts, driver names and
-  log lines are copied from the code and CI output in this repo, never invented.
-* **Accessible by default.** Semantic landmarks, skip link, visible focus,
-  `aria-expanded` on the mobile menu, and a full `prefers-reduced-motion`
-  fallback that disables typing, counters and parallax.
+The site is deliberately more interactive than a normal repository README while
+keeping the implementation small and inspectable:
+
+- animated signal field that pauses in hidden tabs and is disabled by
+  `prefers-reduced-motion`,
+- interactive RustOS desktop recreation with switchable apps and a draggable
+  active window,
+- component inspector for the compositor, async executor, filesystem and apps,
+- replayable serial boot sequence with clickable boot stages,
+- clickable `rustos-web` pipeline with real module names and documented limits,
+- network topology, verification pipeline and copyable QEMU commands,
+- keyboard command menu (`/`, then `1`–`5`) and full mobile navigation.
+
+All content remains visible and usable when JavaScript is blocked. The JavaScript
+only enhances navigation, motion and demonstrations.
+
+## Non-negotiable rules
+
+- **No build step and no dependencies.** Plain HTML, CSS and JavaScript only.
+- **No CDN, webfonts, analytics or tracking.** The page makes no outbound request
+  just to render itself.
+- **No invented product claims.** Browser limitations are stated alongside the
+  features: no TLS/HTTPS, JavaScript, image rendering or IPv6 today.
+- **Accessible motion.** `prefers-reduced-motion` stops the canvas, ticker,
+  packets, reveals and decorative transitions.
+- **Keyboard support.** All controls use native buttons, links, tabs or a native
+  dialog, with visible focus states and a skip link.
 
 ## Preview locally
 
@@ -35,17 +52,21 @@ python3 -m http.server 8080 --directory site
 # open http://localhost:8080
 ```
 
+Recommended checks before a Pages change:
+
+```bash
+node --check site/assets/app.js
+python3 tools/rustos.py docs
+```
+
+Then test at 360 px, 768 px and 1440 px, once with JavaScript disabled and once
+with reduced motion enabled.
+
 ## Deploy
 
-Live at **https://ezdev0.github.io/RustOS/** — Pages is enabled with
-`build_type: workflow`, HTTPS enforced, source `main` /.
+Pages uses GitHub Actions with HTTPS enforced. A push to `main` that changes
+`site/**` triggers `.github/workflows/pages.yml`; the workflow stamps the latest
+release tag into `<span class="brand-tag">…</span>` before uploading the site.
 
-Pushes to `main` that touch `site/**` rebuild and deploy automatically.
-`workflow_dispatch` is declared but the automation token cannot use it
-(`gh workflow run` → `403`), so the practical trigger is a `site/**` change on
-`main`; `Actions → Pages → Re-run all jobs` works from the web UI.
-
-If a run logs `Get Pages site failed`, the repository source is not set to
-GitHub Actions; if *Settings → Pages* says *"Pages on this repository are
-disabled"*, the organization policy is closed. Both, with the exact click path,
-are documented in [`../docs/ci.md`](../docs/ci.md#troubleshooting-pages-on-this-repository-are-disabled).
+This site-only branch must not modify the workflow. Publishing starts after its
+pull request is merged into `main`.
