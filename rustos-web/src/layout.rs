@@ -1378,7 +1378,10 @@ mod tests {
         let link = page.links[0].clone();
         assert_eq!(link.href, "/docs/next");
         assert!(link.w > 0 && link.h > 0);
-        assert_eq!(page.hyperlink_at(link.x + 1, link.y + 1), Some("/docs/next"));
+        assert_eq!(
+            page.hyperlink_at(link.x + 1, link.y + 1),
+            Some("/docs/next")
+        );
         assert_eq!(page.hyperlink_at(link.x - 1, link.y), None);
         assert_eq!(page.hyperlink_at(link.x + link.w as i32, link.y), None);
         assert_eq!(page.hyperlink_at(link.x, link.y + link.h as i32 + 1), None);
@@ -1395,7 +1398,10 @@ mod tests {
     fn a_wrapped_link_produces_one_box_per_line() {
         let text = "x".repeat(120);
         let page = layout(&alloc::format!("<p><a href=\"/long\">{text}</a></p>"), 200);
-        assert!(page.links.len() > 1, "long link must wrap into several boxes");
+        assert!(
+            page.links.len() > 1,
+            "long link must wrap into several boxes"
+        );
         assert!(page.links.iter().all(|link| link.href == "/long"));
         let first = page.links[0].clone();
         let second = page.links[1].clone();
