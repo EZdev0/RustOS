@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RustOS — a desktop operating system written from scratch in Rust</title>
+<meta name="description" content="RustOS is a no_std x86_64 operating system that boots from BIOS straight into a graphical desktop with a window manager, a TCP/IP stack and a real HTML/CSS rendering engine. ~15k lines of Rust, runs in QEMU and on Android via Limbo." />
+<meta name="color-scheme" content="dark" />
+<meta property="og:title" content="RustOS — a desktop OS in Rust" />
+<meta property="og:description" content="BIOS to desktop, network stack included. ~15k lines of Rust, two NIC drivers, zero dependencies in the browser engine." />
+<meta property="og:type" content="website" />
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="assets/styles.css" />
+<script>
+  /* Reveal animations only when scripting works; a 4 s failsafe un-hides
+     everything if app.js never arrives. */
+  document.documentElement.classList.add("js");
+  setTimeout(function () {
+    if (!window.__rustosReady) document.documentElement.classList.remove("js");
+  }, 4000);
+</script>
+<noscript><style>[data-reveal] { opacity: 1 !important; transform: none !important; }</style></noscript>
+</head>
+<body>
+
+<!-- ───────────────────────── background ───────────────────────── -->
+<div class="bg" aria-hidden="true">
+  <div class="bg-grid"></div>
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+  <div class="scanline"></div>
+</div>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- ───────────────────────── nav ───────────────────────── -->
+<header class="nav" id="nav">
+  <a class="brand" href="#top">
+    <span class="brand-mark">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 6h11a6 6 0 0 1 0 12h-4l7 8h-5l-6-8h1v8H8z"/></svg>
+    </span>
+    <span class="brand-text">RustOS</span>
+    <span class="brand-tag">v1.0.261</span>
+  </a>
+  <nav class="nav-links" id="navLinks">
+    <a href="#desktop">Desktop</a>
+    <a href="#boot">Boot</a>
+    <a href="#engine">Browser</a>
+    <a href="#network">Network</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#quality">Quality</a>
+    <a href="#run">Run it</a>
+    <a href="#docs">Docs</a>
+  </nav>
+  <a class="btn btn-ghost nav-cta" href="https://github.com/EZdev0/RustOS" target="_blank" rel="noopener">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.9-1.18-.9-1.18-.73-.5.06-.49.06-.49.81.06 1.24.84 1.24.84.72 1.23 1.88.87 2.34.67.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.6.83-2.16-.08-.2-.36-1.02.08-2.13 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.11.16 1.93.08 2.13.52.56.83 1.28.83 2.16 0 3.08-1.87 3.76-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg>
+    GitHub
+  </a>
+  <button type="button" class="nav-burger" id="navBurger" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
+</header>
+
+<main id="main">
+
+<!-- ───────────────────────── hero ───────────────────────── -->
+<section class="hero" id="top">
+  <div class="hero-copy">
+    <p class="kicker"><span class="pulse-dot"></span> no_std · x86_64 · BIOS → desktop</p>
+    <h1>A desktop operating system,<br><span class="grad">written from scratch</span> in Rust.</h1>
+    <p class="lede">
+      RustOS boots from BIOS straight into a graphical desktop: software compositor,
+      window manager, async kernel, TCP/IP stack and a real <strong>HTML/CSS rendering
+      engine</strong> — all of it in one readable codebase that also runs on an Android
+      phone through Limbo.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#run">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></svg>
+        Get the image
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/EZdev0/RustOS" target="_blank" rel="noopener">Read the source</a>
+      <a class="btn btn-link" href="https://github.com/EZdev0/RustOS/tree/main/docs" target="_blank" rel="noopener">Docs →</a>
+    </div>
+
+    <ul class="stats" id="stats">
+      <li><span class="num" data-count="15394" data-suffix="">0</span><span class="lbl">lines of Rust</span></li>
+      <li><span class="num" data-count="184" data-suffix="">0</span><span class="lbl">automated tests</span></li>
+      <li><span class="num" data-count="2" data-suffix="">0</span><span class="lbl">NIC drivers</span></li>
+      <li><span class="num" data-count="0" data-suffix="">0</span><span class="lbl">engine dependencies</span></li>
+    </ul>
+  </div>
+
+  <div class="hero-visual">
+    <div class="terminal" id="bootTerminal">
+      <div class="terminal-bar">
+        <span class="tb-dots"><i></i><i></i><i></i></span>
+        <span class="tb-title">serial · COM1 · 115200</span>
+      </div>
+      <pre class="terminal-body" id="bootLog" aria-label="Serial log from a QEMU boot">[boot] RustOS 0.2.0 entering kernel_main
+[boot] physical memory mapped at 0x...
+[boot] heap ready (16384 KiB)
+[boot] framebuffer 800x600 (3 bpp)
+[net] e1000 pci: command=0x0007 master=yes memory=yes
+[net] e1000 loopback: ok (tdh=1 rdh=1 tx_status=0x01 rx_status=0x01)
+[net] rx frame #0 len=64 ethertype=0x0806
+[net] dhcp: ip=10.0.2.15/24 gw=10.0.2.2 dns=10.0.2.3
+[net] online: 10.0.2.2 answered ping seq=0 (e1000)
+[boot] entering scheduler loop<span class="caret" aria-hidden="true"></span></pre>
+    </div>
+
+    <div class="chip-float chip-a">[net] online: answered ping seq=0</div>
+    <div class="chip-float chip-b">[net] dhcp: ip=10.0.2.15/24</div>
+    <div class="chip-float chip-c">88 fps · 0 dropped frames</div>
+  </div>
+</section>
+
+<!-- ───────────────────────── desktop mockup ───────────────────────── -->
+<section class="section" id="desktop">
+  <div class="section-head" data-reveal>
+    <p class="eyebrow">01 — the desktop</p>
+    <h2>Seven apps, one compositor, no GPU</h2>
+    <p class="sub">
+      Everything on screen is drawn by a software compositor into a back buffer and
+      presented as damaged rectangles only — that is why the UI stays smooth inside a
+      256&nbsp;MiB VM. Click a window to bring it forward.
+    </p>
+  </div>
+
+  <div class="desk-wrap" data-reveal>
+    <div class="desk" id="desk">
+      <div class="desk-wall"></div>
+
+      <div class="desk-top">
+        <div class="dt-left">
+          <span class="dt-logo">RustOS</span>
+          <span class="dt-pill" id="deskNet"><i></i> online</span>
+        </div>
+        <div class="dt-right">
+          <span class="dt-pill dt-muted">DHCP 10.0.2.15</span>
+          <span class="dt-clock" id="deskClock">--:--</span>
+        </div>
+      </div>
+
+      <article class="win win-browser" data-win tabindex="0">
+        <header class="win-bar">
+          <span class="win-dots"><i></i><i></i><i></i></span>
+          <span class="win-title">Web Browser</span>
+          <span class="win-badge">rustos-web</span>
+        </header>
+        <div class="win-url"><span class="scheme">http://</span><span id="urlText">example.com/</span></div>
+        <div class="win-page">
+          <h3>Rendered on the metal</h3>
+          <p>This text is laid out by <code>rustos-web</code>: HTML parser → CSS subset →
+             block/inline layout → <code>DrawCmd</code> list → compositor.</p>
+          <p class="page-note">No JavaScript. No <code>libc</code>. No GPU.</p>
+          <div class="page-tags"><span>h1</span><span>p</span><span>code</span><span>table</span><span>ul</span></div>
+        </div>
+      </article>
+
+      <article class="win win-term" data-win tabindex="0">
+        <header class="win-bar">
+          <span class="win-dots"><i></i><i></i><i></i></span>
+          <span class="win-title">Terminal</span>
+        </header>
+        <pre class="term-body">$ uptime
+up 00:12:44 · 1 kHz PIT · 16 MiB heap
+$ cat /readme.txt
+RustOS — no_std x86_64 desktop
+$ ping 10.0.2.2
+[net] online: 10.0.2.2 answered ping seq=0
+$ <span class="caret-inline"></span></pre>
+      </article>
+
+      <article class="win win-task" data-win tabindex="0">
+        <header class="win-bar">
+          <span class="win-dots"><i></i><i></i><i></i></span>
+          <span class="win-title">Task Manager</span>
+        </header>
+        <div class="task-body">
+          <div class="meter"><span>CPU</span><div class="bar"><i style="--v:38%"></i></div><b>38%</b></div>
+          <div class="meter"><span>Heap</span><div class="bar"><i style="--v:22%"></i></div><b>22%</b></div>
+          <div class="meter"><span>Frames</span><div class="bar"><i style="--v:88%"></i></div><b>88 fps</b></div>
+        </div>
+      </article>
+
+      <div class="dock">
+        <button type="button" class="dock-item" title="Browser" aria-label="Browser"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></button>
+        <button type="button" class="dock-item" title="Terminal" aria-label="Terminal"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></button>
+        <button type="button" class="dock-item" title="Notepad" aria-label="Notepad"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 9h7M9 13h7M9 17h4"/></svg></button>
+        <button type="button" class="dock-item" title="Files" aria-label="File manager"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg></button>
+        <button type="button" class="dock-item" title="Task Manager" aria-label="Task manager"><svg viewBox="0 0 24 24"><path d="M3 18V9M8 18V5M13 18v-6M18 18v-9"/></svg></button>
+        <button type="button" class="dock-item" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg></button>
+        <button type="button" class="dock-item" title="Updater" aria-label="Updater"><svg viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4"/><path d="M4 18h16"/></svg></button>
+      </div>
+    </div>
+    <p class="caption">A stylised recreation of the real layout: top bar, three windows, dock. Click a window to focus it.</p>
+  </div>
+
+  <div class="cards cards-4">
+    <article class="card" data-reveal>
+      <span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></svg></span>
+      <h3>Software compositor</h3>
+      <p>Back buffer, damage rectangles, drop shadows and a translucent dock — drawn by the CPU, byte by byte.</p>
+    </article>
+    <article class="card" data-reveal>
+      <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3v4M5 7l3 3M19 7l-3 3"/><rect x="4" y="11" width="16" height="10" rx="2"/></svg></span>
+      <h3>Async kernel</h3>
+      <p>Custom executor with a lock-free ready queue; keyboard, mouse and timer are async streams, not interrupts in disguise.</p>
+    </article>
+    <article class="card" data-reveal>
+      <span class="ico"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span>
+      <h3>In-memory FS</h3>
+      <p>Path-safe API that returns <code>FsError</code> instead of panicking — the terminal and notepad use it.</p>
+    </article>
+    <article class="card" data-reveal>
+      <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 8-4.5-.5-8-3-8-8V7z"/></svg></span>
+      <h3>No ring 3, on purpose</h3>
+      <p>One address space keeps the code short and debuggable; the trade-off is documented instead of hidden.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ───────────────────────── boot timeline ───────────────────────── -->
+<section class="section" id="boot">
+  <div class="section-head" data-reveal>
+    <p class="eyebrow">02 — cold start</p>
+    <h2>From the reset vector to the desktop</h2>
+    <p class="sub">Nine steps, each one an actual line in the serial log.</p>
+  </div>
+  <ol class="timeline">
+    <li data-reveal><span class="tl-idx">01</span><h3>BIOS</h3><p>MBR image, real mode, bootloader loads the ELF kernel.</p></li>
+    <li data-reveal><span class="tl-idx">02</span><h3>Long mode</h3><p><code>x86_64-unknown-none</code>, physical memory mapped via the bootloader API.</p></li>
+    <li data-reveal><span class="tl-idx">03</span><h3>CPU tables</h3><p>GDT + TSS, IDT with a dedicated double-fault stack, PIC remapped.</p></li>
+    <li data-reveal><span class="tl-idx">04</span><h3>Heap</h3><p>16 MiB static heap from <code>linked_list_allocator</code>, with allocation tracking.</p></li>
+    <li data-reveal><span class="tl-idx">05</span><h3>Framebuffer</h3><p>800×600 linear framebuffer, back buffer allocated, first frame presented.</p></li>
+    <li data-reveal><span class="tl-idx">06</span><h3>PCI scan</h3><p>Bus 0–255, device 0–31, function 0–7 — every network controller (class <code>0x02</code>) considered.</p></li>
+    <li data-reveal><span class="tl-idx">07</span><h3>NIC bring-up</h3><p>e1000 or rtl8139 driver claims the card, DMA rings programmed, PHY loopback self test.</p></li>
+    <li data-reveal><span class="tl-idx">08</span><h3>Network</h3><p>DHCP lease with static fallback, DNS resolver, gateway ping — <code>[net] online</code>.</p></li>
+    <li data-reveal><span class="tl-idx">09</span><h3>Desktop</h3><p>Compositor loop, seven apps, clock. Ready.</p></li>
+  </ol>
+</section>
+
+<!-- ───────────────────────── browser engine ───────────────────────── -->
+<section class="section section-alt" id="engine">
+  <div class="section-head" data-reveal>
+    <p class="eyebrow">03 — the browser</p>
+    <h2>A rendering engine you can read in one sitting</h2>
+    <p class="sub">
+      <code>rustos-web</code> is a zero-dependency, <code>#![forbid(unsafe_code)]</code> crate that
+      compiles for the host <em>and</em> for bare metal. The same code that draws a page in
+      the kernel is unit-tested in CI.
+    </p>
+  </div>
+
+  <div class="pipe" data-reveal>
+    <div class="pipe-stage"><span class="ps-n">1</span><b>URL</b><small>parse · resolve · reject junk</small></div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-stage"><span class="ps-n">2</span><b>HTTP</b><small>streaming, chunk-safe, bounded</small></div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-stage"><span class="ps-n">3</span><b>HTML</b><small>forgiving parser, depth 64</small></div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-stage"><span class="ps-n">4</span><b>CSS</b><small>tag · .class · #id</small></div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-stage"><span class="ps-n">5</span><b>Layout</b><small>block + inline, wrap</small></div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-stage"><span class="ps-n">6</span><b>Draw</b><small>rects + glyph runs</small></div>
+    <div class="pipe-packet" aria-hidden="true"></div>
+  </div>
+
+  <div class="split">
+    <div class="code-card" data-reveal>
+      <div class="code-head"><span>rustos-web · pipeline</span><span class="pill">no_std</span></div>
+<pre><code><span class="c">// one stage per module — shapes simplified for the poster</span>
+<span class="k">let</span> url  = <span class="t">Url</span>::parse(input)?;
+<span class="k">let</span> req  = http::request_bytes(&amp;url, <span class="s">"GET"</span>);
+<span class="k">let</span> doc  = html::parse(&amp;body);
+<span class="k">let</span> css  = style::parse(&amp;doc);
+<span class="k">let</span> page = layout::layout_document(&amp;doc, &amp;css, viewport);
+
+<span class="k">for</span> cmd <span class="k">in</span> page.commands {
+    compositor.draw(cmd);   <span class="c">// only the visible ones</span>
+}</code></pre>
+    </div>
+    <div class="spec" data-reveal>
+      <h3>What is supported</h3>
+      <ul class="chips">
+        <li>h1–h6</li><li>p</li><li>a</li><li>strong / em</li><li>code / pre</li><li>ul / ol</li>
+        <li>table</li><li>blockquote</li><li>img</li><li>form controls</li><li>inline <code>style=</code></li><li>comma selectors</li>
+      </ul>
+      <h3>What is deliberately missing</h3>
+      <ul class="chips chips-muted">
+        <li>JavaScript</li><li>TLS</li><li>flexbox / grid</li><li>@media</li><li>pseudo-classes</li><li>floats</li>
+      </ul>
+      <p class="fine">Every unsupported construct is ignored — never fatal. Bounded depth, node count and byte budgets keep hostile pages from taking the kernel down.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── networking ───────────────────────── -->
+<section class="section" id="network">
+  <div class="section-head" data-reveal>
+    <p class="eyebrow">04 — the network</p>
+    <h2>Two chips, one stack, real replies</h2>
+    <p class="sub">
+      Detection is driven by PCI class and vendor/device IDs — nothing is hardcoded to one
+      Intel part number. The boot test requires a driver to come up <em>and</em> to reach
+      <code>[net] online</code>.
+    </p>
+  </div>
+
+  <div class="net-grid">
+    <article class="card card-net" data-reveal>
+      <div class="nic-head">
+        <span class="nic-chip">e1000</span>
+        <span class="nic-ids">8086:100E · 100F · 10D3 …</span>
+      </div>
+      <p>Intel 8254x family: MMIO registers, 16-byte descriptor rings, 32 RX / 32 TX slots, PHY loopback self test at boot.</p>
+      <div class="nic-facts"><span>QEMU default</span><span>VMware</span><span>VirtualBox</span></div>
+    </article>
+    <article class="card card-net" data-reveal>
+      <div class="nic-head">
+        <span class="nic-chip">rtl8139</span>
+        <span class="nic-ids">10EC:8139 · 8138 · 8136</span>
+      </div>
+      <p>Realtek RTL8139: I/O or MMIO BAR, 8 KiB receive ring with wrap, four transmit descriptors, internal loopback self test.</p>
+      <div class="nic-facts"><span>Limbo default</span><span>older QEMU</span><span>2000s boards</span></div>
+    </article>
+  </div>
+
+  <div class="proto" data-reveal>
+    <div class="proto-row">
+      <span class="proto-tag">ARP</span><span class="proto-tag">ICMP</span><span class="proto-tag">DHCP</span>
+      <span class="proto-tag">DNS</span><span class="proto-tag">TCP</span><span class="proto-tag">HTTP/1.1</span>
+      <span class="proto-note">over <code>smoltcp</code>, polled from the async executor</span>
+    </div>
+  </div>
+
+  <div class="war" data-reveal>
+    <h3 class="war-title">Three bugs this branch had to kill</h3>
+    <p class="war-sub">Symptom every time: transmit looks fine, nothing ever arrives. Cause: never the receiver.</p>
+
+    <div class="war-item">
+      <div class="war-badge">01</div>
+      <div>
+        <h4>A NIC without a peer</h4>
+        <p>The boot test booted QEMU with <code>-net nic</code> and no <code>-netdev</code>. The card had no backend, so every frame was dropped by the emulator — indistinguishable from a dead receiver.</p>
+      </div>
+      <code class="war-fix">-netdev user,id=net0 -device e1000,netdev=net0</code>
+    </div>
+
+    <div class="war-item">
+      <div class="war-badge">02</div>
+      <div>
+        <h4><code>TSD</code> bit 13 means “host owns”</h4>
+        <p>The driver handed descriptors over with the bit set, so the chip considered them still owned by software and never transmitted. Linux' <code>8139too</code> writes the length without it.</p>
+      </div>
+      <code class="war-fix">write TSD = len   /* not len | 0x2000 */</code>
+    </div>
+
+    <div class="war-item">
+      <div class="war-badge">03</div>
+      <div>
+        <h4><code>CAPR</code> is the read pointer minus 16</h4>
+        <p>With <code>CAPR = 8192</code> the emulated card computed a 16-byte backlog and refused to accept <em>any</em> packet. An empty 8 KiB ring is <code>CAPR = 8176</code>.</p>
+      </div>
+      <code class="war-fix">capr = (rx_offset + 8192 - 16) % 8192</code>
+    </div>
+  </div>
+
+  <div class="log-demo" data-reveal>
+    <div class="code-head"><span>serial log · rtl8139</span><span class="pill ok">online</span></div>
+<pre><code>[net] rtl8139 pci: command=0x0007 master=yes memory=yes
+[net] rtl8139 up: bar=0xc000 mac=52:54:00:12:34:56 link=up
+[net] rtl8139 loopback: ok (cbr=84 rx_offset=84 isr=0x0001)
+[net] static ip 10.0.2.15/24 gw=10.0.2.2 (dhcp will override)
+[net] rx frame #0 len=64 ethertype=0x0806
+[net] online: 10.0.2.2 answered ping seq=0 (rtl8139)
+[net] dhcp: ip=10.0.2.15/24 gw=10.0.2.2 dns=10.0.2.3</code></pre>
+  </div>
+</section>
+
+<!-- ───────────────────────── architecture ───────────────────────── -->
+<section class="section section-alt" id="architecture">
+  <div class="section-head" data-reveal>
+    <p class="eyebrow">05 — the shape of the code</p>
+    <h2>Three crates, one image</h2>
+    <p class="sub">A host tool builds the image, the kernel is the OS, and the engine is shared between kernel and tests.</p>
+  </div>
+
+  <div class="arch" data-reveal>
+    <svg viewBox="0 0 900 380" role="img" aria-label="Architecture: builder produces the disk image, the kernel contains drivers, network, desktop and the rustos-web engine; tests run the same crate on the host.">
+      <defs>
+        <linearGradient id="gA" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/>
+        </linearGradient>
+        <linearGradient id="gB" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#34d399"/>
+        </linearGradient>
+        <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+
+      <g class="arch-link"><path d="M150 96 H250" /></g>
+      <g class="arch-link"><path d="M470 96 H560" /></g>
+      <g class="arch-link dashed"><path d="M330 162 V300" /></g>
+      <g class="arch-link dashed"><path d="M470 328 H600" /></g>
+
+      <g class="arch-node">
+        <rect x="20" y="56" width="130" height="80" rx="14"/>
+        <text x="85" y="90" text-anchor="middle" class="n-title">builder</text>
+        <text x="85" y="110" text-anchor="middle" class="n-sub">host tool · 187 LoC</text>
+      </g>
+      <g class="arch-node">
+        <rect x="250" y="30" width="220" height="132" rx="16" class="kernel-box"/>
+        <text x="360" y="58" text-anchor="middle" class="n-title">kernel</text>
+        <text x="360" y="78" text-anchor="middle" class="n-sub">9.3k LoC · no_std</text>
+        <g class="mini">
+          <rect x="266" y="92" width="88" height="24" rx="7"/><text x="310" y="108" text-anchor="middle">drivers</text>
+          <rect x="362" y="92" width="92" height="24" rx="7"/><text x="408" y="108" text-anchor="middle">network</text>
+          <rect x="266" y="124" width="88" height="24" rx="7"/><text x="310" y="140" text-anchor="middle">desktop</text>
+          <rect x="362" y="124" width="92" height="24" rx="7"/><text x="408" y="140" text-anchor="middle">executor</text>
+        </g>
+      </g>
+      <g class="arch-node accent">
+        <rect x="560" y="40" width="210" height="112" rx="16"/>
+        <text x="665" y="76" text-anchor="middle" class="n-title">rustos-web</text>
+        <text x="665" y="96" text-anchor="middle" class="n-sub">5.9k LoC · 0 deps</text>
+        <text x="665" y="122" text-anchor="middle" class="n-sub">html · css · layout</text>
+      </g>
+      <g class="arch-node">
+        <rect x="600" y="250" width="230" height="86" rx="14"/>
+        <text x="715" y="284" text-anchor="middle" class="n-title">host tests</text>
+        <text x="715" y="304" text-anchor="middle" class="n-sub">83 lib · 35 contract</text>
+        <text x="715" y="322" text-anchor="middle" class="n-sub">+ 66 python</text>
+      </g>
+      <g class="arch-node disk">
+        <rect x="250" y="300" width="220" height="56" rx="12"/>
+        <text x="360" y="334" text-anchor="middle" class="n-sub">my_rust_os_desktop.img</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="cards cards-3">
+    <article class="card" data-reveal><h3>kernel/</h3><p>Entry point, GDT/IDT, heap, compositor, apps, drivers, network glue, filesystem, executor.</p></article>
+    <article class="card" data-reveal><h3>rustos-web/</h3><p>The engine: URL, HTTP, HTML, CSS, layout. Compiled into the kernel and unit-tested on the host.</p></article>
+    <article class="card" data-reveal><h3>tools/</h3><p><code>rustos.py</code>: doctor, build, qemu, docs, annotate, report — plus 66 unit tests of its own.</p></article>
+  </div>
+</section>
+
+<!-- ───────────────────────── quality ───────────────────────── -->
+<section class="section" id="quality">
+  <div class="section-head" data-reveal>
+    <p class="eyebrow">06 — quality</p>
+    <h2>Green gates, not good intentions</h2>
+    <p class="sub">Two pipelines: one blocks merges, the other publishes — and publishing is impossible until the gates are green.</p>
+  </div>
+
+  <div class="checks" data-reveal>
+    <div class="check"><span class="tick">✓</span><b>cargo fmt</b><small>formatting, no diffs allowed</small></div>
+    <div class="check"><span class="tick">✓</span><b>Clippy</b><small><code>-D warnings</code>, kernel + host</small></div>
+    <div class="check"><span class="tick">✓</span><b>Tests</b><small>83 lib · 35 contract · 66 python</small></div>
+    <div class="check"><span class="tick">✓</span><b>Docs</b><small>links, index and profiles checked</small></div>
+    <div class="check"><span class="tick">✓</span><b>Boot</b><small>banner required, panics fatal</small></div>
+    <div class="check"><span class="tick">✓</span><b>Network boot</b><small><code>[net] online</code> on e1000 &amp; rtl8139</small></div>
+    <div class="check"><span class="tick">✓</span><b>Verify before release</b><small>release polls the Verify run of the commit</small></div>
+    <div class="check"><span class="tick">✓</span><b>Fixed asset set</b><small>image · report · manifest, or no release</small></div>
+  </div>
+
+  <div class="badges" data-reveal>
+    <a href="https://github.com/EZdev0/RustOS/actions/workflows/verify.yml" target="_blank" rel="noopener"><img src="https://github.com/EZdev0/RustOS/actions/workflows/verify.yml/badge.svg" alt="Verify" loading="lazy" /></a>
+    <a href="https://github.com/EZdev0/RustOS/actions/workflows/build.yml" target="_blank" rel="noopener"><img src="https://github.com/EZdev0/RustOS/actions/workflows/build.yml/badge.svg" alt="Build" loading="lazy" /></a>
+    <a href="https://github.com/EZdev0/RustOS/releases/latest" target="_blank" rel="noopener"><img src="https://img.shields.io/github/v/release/EZdev0/RustOS?label=release" alt="Release" loading="lazy" /></a>
+    <a href="https://github.com/EZdev0/RustOS/blob/main/LICENSE" target="_blank" rel="noopener"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0" loading="lazy" /></a>
+  </div>
+</section>
+
+<!-- ───────────────────────── run it ───────────────────────── -->
+<section class="section section-alt" id="run">
+  <div class="section-head" data-reveal>
+    <p class="eyebrow">07 — run it</p>
+    <h2>Boot it in four commands</h2>
+    <p class="sub">Nightly Rust is required for <code>-Z build-std</code>. No <code>make</code>, no binutils, no cross-compiler.</p>
+  </div>
+
+  <div class="tabs" data-reveal>
+    <div class="tab-btns" role="tablist">
+      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="qemu">Desktop · QEMU</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="limbo">Android · Limbo</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="termux">Termux</button>
+    </div>
+
+    <div class="tab-panel is-active" data-panel="qemu">
+      <pre><code><span class="c"># 1. toolchain</span>
+rustup toolchain install nightly --component rust-src llvm-tools-preview
+rustup target add x86_64-unknown-none
+
+<span class="c"># 2. check, build, boot</span>
+python3 tools/rustos.py doctor
+python3 tools/rustos.py build        <span class="c"># -&gt; target/my_rust_os_desktop.img</span>
+python3 tools/rustos.py qemu --net e1000</code></pre>
+      <button type="button" class="copy" data-copy>Copy</button>
+    </div>
+
+    <div class="tab-panel" data-panel="limbo">
+      <pre><code><span class="c"># 1. download the release image</span>
+<span class="c">#    Releases → my_rust_os_desktop.img</span>
+
+<span class="c"># 2. Limbo, Create machine</span>
+Architecture : x86_64
+Machine      : pc
+CPU model    : qemu64 (any 64-bit)
+RAM          : 256 MB or more
+Hard disk    : rustos.img · IDE · raw
+Display      : std (VGA)
+
+<span class="c"># 3. Network</span>
+Mode  : User (NAT)
+Card  : e1000 or rtl8139
+DNS   : 10.0.2.3</code></pre>
+      <button type="button" class="copy" data-copy>Copy</button>
+    </div>
+
+    <div class="tab-panel" data-panel="termux">
+      <pre><code>pkg install rust rust-src qemu-system-x86-64-headless python
+python3 tools/rustos.py build
+
+<span class="c"># copy the image to shared storage</span>
+cp target/my_rust_os_desktop.img ~/storage/downloads/
+
+<span class="c"># the builder exports RUSTC_BOOTSTRAP=1, so stable rustc works</span></code></pre>
+      <button type="button" class="copy" data-copy>Copy</button>
+    </div>
+  </div>
+
+  <div class="download-card" data-reveal>
+    <div>
+      <h3>Latest release</h3>
+      <p><code>my_rust_os_desktop.img</code> — ≈2.5 MB raw disk image, BIOS/MBR, boots in QEMU and Limbo.</p>
+    </div>
+    <a class="btn btn-primary" href="https://github.com/EZdev0/RustOS/releases/latest" target="_blank" rel="noopener">Open releases</a>
+  </div>
+</section>
+
+<!-- ───────────────────────── docs & roadmap ───────────────────────── -->
+<section class="section" id="docs">
+  <div class="section-head" data-reveal>
+    <p class="eyebrow">08 — go deeper</p>
+    <h2>Documentation &amp; roadmap</h2>
+  </div>
+
+  <div class="doc-grid">
+    <a class="doc" data-reveal href="https://github.com/EZdev0/RustOS/blob/main/docs/network_hardware.md" target="_blank" rel="noopener"><h3>Network hardware</h3><p>Supported NICs, detection order, the serial log contract, how to add a driver.</p></a>
+    <a class="doc" data-reveal href="https://github.com/EZdev0/RustOS/blob/main/docs/network_debugging.md" target="_blank" rel="noopener"><h3>Network post-mortem</h3><p>The full evidence chain behind “no internet”, with QEMU and Linux source quotes.</p></a>
+    <a class="doc" data-reveal href="https://github.com/EZdev0/RustOS/blob/main/docs/webcore.md" target="_blank" rel="noopener"><h3>Browser engine</h3><p>Supported HTML/CSS subsets, drawing contract, safety rules, tests.</p></a>
+    <a class="doc" data-reveal href="https://github.com/EZdev0/RustOS/blob/main/docs/rendering_performance.md" target="_blank" rel="noopener"><h3>No-lag rendering</h3><p>Why the compositor repaints only what changed, and how the 2 Hz housekeeping works.</p></a>
+    <a class="doc" data-reveal href="https://github.com/EZdev0/RustOS/blob/main/docs/limbo.md" target="_blank" rel="noopener"><h3>Limbo on Android</h3><p>Machine settings, NIC choice, troubleshooting table for a phone.</p></a>
+    <a class="doc" data-reveal href="https://github.com/EZdev0/RustOS/blob/main/docs/ci.md" target="_blank" rel="noopener"><h3>CI pipelines</h3><p>What blocks a merge, what must be green before a release is published.</p></a>
+  </div>
+
+  <div class="road" data-reveal>
+    <h3>What comes next</h3>
+    <ul>
+      <li><span class="rd-tag">P0</span> <code>virtio-net</code> — the fast path on KVM and the only NIC in many cloud VMs</li>
+      <li><span class="rd-tag">P0</span> TLS 1.3 for <code>https://</code> (ECDHE-X25519 + AES-GCM + SHA-256)</li>
+      <li><span class="rd-tag">P0</span> <code>pcnet</code>/<code>ne2k_pci</code>, IPv6, a Wi-Fi guard for class-<code>0x0D</code> cards</li>
+      <li><span class="rd-tag">P1</span> link clicking, PNG/JPEG decoding, incremental layout</li>
+      <li><span class="rd-tag">P2</span> ISO asset next to the raw image, UEFI boot, offline cargo mirror</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="foot-left">
+    <span class="brand-mark small"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 6h11a6 6 0 0 1 0 12h-4l7 8h-5l-6-8h1v8H8z"/></svg></span>
+    <div>
+      <strong>RustOS</strong>
+      <p>GPL-3.0 · built in the open · <span id="footYear">2026</span></p>
+    </div>
+  </div>
+  <nav class="foot-links">
+    <a href="https://github.com/EZdev0/RustOS" target="_blank" rel="noopener">GitHub</a>
+    <a href="https://github.com/EZdev0/RustOS/releases/latest" target="_blank" rel="noopener">Releases</a>
+    <a href="https://github.com/EZdev0/RustOS/blob/main/docs/README.md" target="_blank" rel="noopener">Docs</a>
+    <a href="https://github.com/EZdev0/RustOS/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+  </nav>
+</footer>
+
+<script src="assets/app.js" defer></script>
+</body>
+</html>

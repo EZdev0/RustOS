@@ -5,8 +5,8 @@ from BIOS, brings up a graphical compositor, a window manager, an asynchronous
 task executor, a TCP/IP stack and — since this change — a real **HTML/CSS
 rendering engine**.
 
-It is designed to stay readable (≈8 kLOC of Rust) and to run everywhere from a
-256 MiB QEMU guest to [Limbo PC Emulator](https://play.google.com/store/apps/details?id=com.kobyl.ai) on Android
+It is designed to stay readable (≈15 kLOC of Rust across kernel, engine and
+builder) and to run everywhere from a 256 MiB QEMU guest to [Limbo PC Emulator](https://play.google.com/store/apps/details?id=com.kobyl.ai) on Android
 phones.
 
 ```text

@@ -6,6 +6,7 @@ RustOS has two GitHub Actions workflows with different jobs:
 | --- | --- | --- | --- |
 | ✅ **RustOS Verify** | `.github/workflows/verify.yml` | hard gate: formatting, lints, tests, docs, boot | **yes** (required check `verify`) |
 | 🦀 **RustOS Master Pipeline** | `.github/workflows/build.yml` | images, analysis report, releases, AI reporter | no (reporting/publishing) |
+| 🌐 **Pages** | `.github/workflows/pages.yml` | publishes the static site in `site/` | no |
 | 🔄 Dependabot Auto-Installer | `.github/workflows/dependabot.yml` | dependency + security updates | no |
 | 🤖 Multi-agent workflows | `.github/workflows/rustos-*.yml`, `ules-brainstormer-orchestrator.yml`, `jules-owner-single-session.yml` | issue/PR automation, local-LLM tooling | no |
 
@@ -205,3 +206,29 @@ grep -iqE "panic|triple fault|exception" qemu_output.log
 
 It attached no NIC and accepted an empty log, so it could not notice the failure
 it was supposed to catch.
+
+## The Pages site
+
+`site/` is a hand-written static site (no build step, no CDN dependencies:
+inline SVG, system fonts, one stylesheet and one script). It is published by
+`.github/workflows/pages.yml`, which runs on pushes to `main` that touch
+`site/**` (and on `workflow_dispatch`) and uploads `site/` as the Pages
+artifact.
+
+**One-time setup by the repository owner:** *Settings → Pages → Build and
+deployment → Source: **GitHub Actions***. Until that switch is flipped,
+`actions/configure-pages` fails with `Get Pages site failed`; the workflow
+catches that (`continue-on-error`) and only emits a warning, so it never turns
+red and never blocks the repo. Re-run the workflow (or push to `site/`) after
+enabling Pages and the site goes live on the first run.
+
+The build job also stamps the newest release tag into the header badge
+(`gh api repos/<owner>/<repo>/releases/latest`), so the version shown on the
+site cannot drift from the actual release.
+
+Preview locally:
+
+```bash
+python3 -m http.server 8080 --directory site
+# http://localhost:8080
+```

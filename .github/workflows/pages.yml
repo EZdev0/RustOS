@@ -1,0 +1,88 @@
+name: Pages
+
+# Publishes site/ to GitHub Pages.
+#
+# One-time setup (repository owner): Settings → Pages → "Build and deployment"
+# → Source: **GitHub Actions**. Until that is done the build job stays green but
+# skips publishing with a notice, so this workflow never blocks the repo.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build static site
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.state.outputs.ready }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stamp latest release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -n "$tag" ]; then
+            sed -i "s|<span class=\"brand-tag\">[^<]*</span>|<span class=\"brand-tag\">${tag}</span>|" site/index.html
+            echo "site now advertises ${tag}"
+          else
+            echo "no release found, keeping the checked-in tag"
+          fi
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v6.0.0
+        continue-on-error: true
+
+      - name: Record availability
+        id: state
+        run: |
+          if [ "${{ steps.pages.outcome }}" = "success" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=GitHub Pages is not enabled::Settings → Pages → Source: GitHub Actions, then re-run this workflow to publish site/."
+          fi
+
+      - name: Upload site artifact
+        if: steps.state.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to Pages
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5.0.1
+
+      - name: Summary
+        run: |
+          {
+            echo "### RustOS site published"
+            echo ""
+            echo "🌐 ${{ steps.deploy.outputs.page_url }}"
+          } >> "$GITHUB_STEP_SUMMARY"
