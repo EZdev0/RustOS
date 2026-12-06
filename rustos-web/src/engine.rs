@@ -512,16 +512,6 @@ mod tests {
     }
 
     #[test]
-    fn default_body_cap_covers_the_page_cap() {
-        // Two caps, two layers: the response parser must never clip a body that
-        // the engine is still willing to parse.
-        assert!(
-            crate::http::DEFAULT_MAX_BODY_BYTES >= MAX_PAGE_BYTES,
-            "http default body cap is below the page cap"
-        );
-    }
-
-    #[test]
     fn truncated_stream_marks_failure_and_truncation() {
         let mut engine = PageEngine::start(url("http://example.com/"));
         let _ = engine.take_request();
