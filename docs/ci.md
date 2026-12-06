@@ -36,7 +36,11 @@ literal `\n` sequences.
 
 ```text
 tooling   python3 -m unittest discover -s tools/tests
-          python3 tools/rustos.py docs
+          python3 tools/rustos.py docs      (links; every docs/*.md indexed;
+                                             README profile claims; and the
+                                             documented test counts are derived
+                                             from the sources — a `83 tests`
+                                             claim fails once a 84th test exists)
           python3 tools/rustos.py doctor
 fmt       cargo fmt --all -- --check
 clippy    -p rustos-web -p builder --all-targets -- -D warnings

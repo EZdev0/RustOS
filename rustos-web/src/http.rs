@@ -16,8 +16,14 @@ use crate::url::Url;
 
 /// Hard cap for the status line plus all headers.
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
-/// Default cap for a decoded response body (the browser can lower this).
-pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Default cap for a decoded response body.
+///
+/// This used to be 1 MiB while [`crate::engine::MAX_PAGE_BYTES`] was 2 MiB, so a
+/// caller that relied on the default silently clipped bodies at half the
+/// documented page budget. Keep it at least as large as the engine cap; the
+/// `default_body_cap_covers_the_page_cap` test in `engine.rs` fails if the two
+/// drift apart again.
+pub const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 const USER_AGENT: &str = "RustOS/0.3 (rustos-web; software framebuffer)";
 

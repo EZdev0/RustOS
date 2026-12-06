@@ -19,7 +19,13 @@ use rustos_web::{FetchState, LayoutOptions, PageEngine, Url};
 
 /// Height of the URL/status chrome at the top of the window.
 const TOOLBAR_HEIGHT: usize = 44;
-/// Cap for a single page body (the kernel heap is 16 MiB in total).
+/// Cap for the body buffered by the network stack (the kernel heap is 16 MiB).
+///
+/// This is the *socket* budget, not the parser budget: a larger body makes
+/// `start_http_request_raw` abandon the transfer with `HttpState::Failed`, so a
+/// server that keeps sending cannot fill the heap. `rustos-web`'s parser cap
+/// (`engine::MAX_PAGE_BYTES`, 2 MiB) is deliberately larger — the kernel is the
+/// tighter layer and the only one that can see the heap.
 const MAX_PAGE_BYTES: usize = 1_500_000;
 /// Chunks consumed per `update()` call so the executor stays responsive.
 const CHUNKS_PER_UPDATE: usize = 16;

@@ -326,6 +326,77 @@ def profile_consistency(root: Path) -> list[str]:
     return problems
 
 
+def count_host_tests(root: Path) -> dict[str, int]:
+    """Count the tests that actually exist, straight from the sources.
+
+    ``lib`` is every ``#[test]`` in ``rustos-web/src``, ``contract`` the ones in
+    ``rustos-web/tests``, ``python`` every ``def test_`` in ``tools/tests``. The
+    numbers are derived, never stored, so documentation claims can be compared
+    with reality instead of being copied from the previous release.
+    """
+    counts = {"lib": 0, "contract": 0, "python": 0}
+    web_src = root / "rustos-web" / "src"
+    if web_src.is_dir():
+        for path in sorted(web_src.glob("*.rs")):
+            counts["lib"] += path.read_text(encoding="utf-8").count("#[test]")
+    tests_dir = root / "rustos-web" / "tests"
+    if tests_dir.is_dir():
+        for path in sorted(tests_dir.glob("*.rs")):
+            counts["contract"] += path.read_text(encoding="utf-8").count("#[test]")
+    python_dir = root / "tools" / "tests"
+    if python_dir.is_dir():
+        for path in sorted(python_dir.glob("*.py")):
+            counts["python"] += len(
+                re.findall(r"^\s+def test_", path.read_text(encoding="utf-8"), re.M)
+            )
+    return counts
+
+
+def test_count_consistency(root: Path) -> list[str]:
+    """Fail when a documented test count no longer matches the sources."""
+    counts = count_host_tests(root)
+    lib, contract = counts["lib"], counts["contract"]
+    total = lib + contract + counts["python"]
+    if lib == 0:
+        return ["no rustos-web unit tests found - the counter is broken"]
+    problems: list[str] = []
+    claims = [
+        ("README.md", r"unit tested on the host \((\d+) tests\)", lib),
+        ("README.md", r"(\d+) unit tests \(", lib),
+        ("docs/webcore.md", r"# (\d+) tests, no QEMU", lib),
+        ("docs/status_analysis.md", r"(\d+) `rustos-web` lib", lib),
+        ("docs/status_analysis.md", r"(\d+) Python tests", counts["python"]),
+        ("docs/status_analysis.md", r"(\d+) Python \(", counts["python"]),
+        ("docs/build_tooling.md", r"^(\d+) tests cover", counts["python"]),
+        ("README.md", r"`tools/tests`: (\d+) tests", counts["python"]),
+        (
+            "site/index.html",
+            r'class="num" data-count="(\d+)" data-suffix="">0</span>'
+            r'<span class="lbl">automated tests</span>',
+            total,
+        ),
+        ("site/index.html", r"(\d+) lib · (\d+) contract", None),
+    ]
+    for name, pattern, expected in claims:
+        path = root / name
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if expected is None:
+            for lib_claim, contract_claim in re.findall(pattern, text):
+                if int(lib_claim) != lib:
+                    problems.append(f"{name} claims {lib_claim} lib tests but there are {lib}")
+                if int(contract_claim) != contract:
+                    problems.append(
+                        f"{name} claims {contract_claim} contract tests but there are {contract}"
+                    )
+            continue
+        for claim in re.findall(pattern, text):
+            if int(claim) != expected:
+                problems.append(f"{name} claims {claim} tests but the sources contain {expected}")
+    return list(dict.fromkeys(problems))
+
+
 def check_doc_index(root: Path) -> list[str]:
     """Every `docs/*.md` must be reachable from the documentation index."""
     docs_dir = root / "docs"

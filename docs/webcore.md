@@ -5,7 +5,7 @@ the compositor can blit. It is `#![no_std]` (with `alloc`), has **zero
 dependencies**, forbids `unsafe`, and runs its unit tests on the host.
 
 ```bash
-cargo test -p rustos-web --lib   # 83 tests, no QEMU, no bare-metal target
+cargo test -p rustos-web --lib   # 87 tests, no QEMU, no bare-metal target
 ```
 
 ---
@@ -15,12 +15,29 @@ cargo test -p rustos-web --lib   # 83 tests, no QEMU, no bare-metal target
 | Module | Responsibility | Key limits |
 | --- | --- | --- |
 | `url` | parse/normalise `http://` URLs, resolve relative references, `Host:` header | 2048 chars |
-| `http` | incremental response decoder (status line, headers, `Content-Length`, chunked, until-close), request encoder, charset decoding | 16 KiB headers, configurable body cap |
+| `http` | incremental response decoder (status line, headers, `Content-Length`, chunked, until-close), request encoder, charset decoding | 16 KiB headers, 2 MiB body cap |
 | `html` | forgiving tokenizer + tree builder, entity decoding, `<title>`/`<style>` capture | depth 64, 20 000 nodes, iterative parsing |
 | `style` | UA stylesheet, `style="…"` declaration parser (integer only) | 512 px lengths |
 | `stylesheet` | `<style>` parsing, tag/`.class`/`#id` selectors, specificity order | 256 rules |
 | `layout` | block/inline layout, word wrap, lists, tables, `pre`, `hr`, `img` placeholders → `Vec<DrawCmd>` | 20 000 commands, 200 000 px page height |
 | `engine` | `PageEngine`: one load = request → chunks → document → cached layout, redirects, status text | 4 redirects, 2 MiB body |
+
+### Memory budgets, layer by layer
+
+Four caps exist, because the layers have different information:
+
+| Layer | Constant | Value | On overflow |
+| --- | --- | --- | --- |
+| kernel socket buffer | `kernel/src/desktop/browser.rs::MAX_PAGE_BYTES` | 1 500 000 B | transfer abandoned, `HttpState::Failed` |
+| decoder default | `rustos-web/src/http.rs::DEFAULT_MAX_BODY_BYTES` | 2 MiB | `Response::truncated = true` |
+| engine page cap | `rustos-web/src/engine.rs::MAX_PAGE_BYTES` | 2 MiB | parser stops, `truncated` |
+| kernel response default | `kernel/src/network/mod.rs::DEFAULT_MAX_RESPONSE_BYTES` | 4 MiB | unused by the browser |
+
+The kernel is the tightest layer because it is the only one that can see the
+16 MiB heap; the decoder default used to be 1 MiB and therefore clipped bodies at
+half the page budget without saying so. `http::DEFAULT_MAX_BODY_BYTES` is now
+equal to `engine::MAX_PAGE_BYTES`, and an engine unit test fails if it ever drops
+below it.
 
 ## Supported HTML
 

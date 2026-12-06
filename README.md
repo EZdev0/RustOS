@@ -119,7 +119,7 @@ under `site/`. Deployment details: [docs/ci.md](docs/ci.md#the-pages-site).
 
 ### `rustos-web/` — the browser engine core
 
-Zero dependencies, `#![forbid(unsafe_code)]`, unit tested on the host (83 tests),
+Zero dependencies, `#![forbid(unsafe_code)]`, unit tested on the host (87 tests),
 and compiled into the kernel for the bare-metal target:
 
 ```text
@@ -168,14 +168,14 @@ python3 tools/rustos.py verify        # fmt + clippy + rust tests + python tests
 python3 tools/rustos.py verify --full # additionally lints the kernel target
 ```
 
-* `rustos-web`: 83 unit tests (URL, HTTP framing, HTML repair, CSS cascade,
+* `rustos-web`: 87 unit tests (URL, HTTP framing, HTML repair, CSS cascade,
   layout, hostile input, command budget) plus 35 contract tests that only use
   the public API the kernel sees (`rustos-web/tests/contract.rs`).
 * `tools/webprobe.py`: compiles the engine with plain `rustc` and checks the
   rendered display lists from Python (inside the page, no empty commands, text
   flows top-down, no overlapping runs, nothing truncated) over nine fixtures.
 * `builder`: CPUID feature detection tests.
-* `tools/tests`: 66 tests for the build tool (manifest parsing, image validation,
+* `tools/tests`: 71 tests for the build tool (manifest parsing, image validation,
   serial-log scanning, documentation gate, render probe).
 * Kernel: boot-tested in QEMU on every push — three times: without network
   hardware, with an `e1000` and with an `rtl8139`. The serial log must contain
