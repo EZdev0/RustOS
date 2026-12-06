@@ -215,6 +215,36 @@ inline SVG, system fonts, one stylesheet and one script). It is published by
 `site/**` (and on `workflow_dispatch`) and uploads `site/` as the Pages
 artifact.
 
+**Live URL: <https://ezdev0.github.io/RustOS/>** (404 page: `site/404.html`).
+
+### Deployment settings as configured
+
+Taken from `GET /repos/EZdev0/RustOS/pages`, i.e. from the API, not from memory:
+
+| Setting | Value |
+| --- | --- |
+| `html_url` | `https://ezdev0.github.io/RustOS/` |
+| `build_type` | `workflow` (not "deploy from a branch", no Jekyll) |
+| `source` | branch `main`, path `/` (only used for metadata in workflow mode) |
+| `public` | `true` |
+| `https_enforced` | `true` |
+| `custom_404` | `false` — `site/404.html` is picked up by convention |
+| organization policy | *Member privileges → Pages creation → **Public** ✓* |
+
+### How a deploy is triggered
+
+| Trigger | Works? | Notes |
+| --- | --- | --- |
+| push to `main` touching `site/**` | yes | the normal path: merge a site change |
+| `workflow_dispatch` (web UI) | yes | *Actions → Pages → Run workflow* |
+| `gh workflow run pages.yml` from automation | **no** | `403 Resource not accessible by integration`: the token has no `actions: write` |
+| `POST /repos/…/pages` | **no** | `403`, and `GET` is `404` until a deploy has happened |
+
+So an automated change to the site is published by merging a `site/**` commit —
+not by trying to dispatch the workflow. The deploy job needs the
+`github-pages` environment; `deploy-pages` prints the resulting URL in its step
+summary.
+
 **One-time setup by the repository owner:** *Settings → Pages → Build and
 deployment → Source: **GitHub Actions***. Until that switch is flipped,
 `actions/configure-pages` fails with `Get Pages site failed`; the workflow

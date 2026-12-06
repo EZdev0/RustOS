@@ -1,8 +1,11 @@
 # Status analysis — what the repository looks like right now
 
-Snapshot of the merged state (branch point: `2d39c34`, the merge of PR #153).
 Every number below was taken from the GitHub API, the workflow files or a local
 test run; nothing is from memory.
+
+Sections 1–6 are the snapshot taken at the branch point `2d39c34` (merge of
+PR #153) and are kept as history. **Section 7 is the current state** — read that
+first.
 
 ## 1. Where the code stands
 
@@ -93,3 +96,41 @@ the gate step succeeded, and `v1.0.258` carries exactly
 3. `virtio-net` driver behind the existing `Nic` enum (no trait objects needed).
 4. TLS 1.3 for `https://`, starting with X25519 + AES-GCM + SHA-256.
 5. `pcnet`/`ne2k_pci`, then IPv6.
+
+## 7. Current snapshot (2026-12-06, `98822e1`)
+
+| Area | State |
+| --- | --- |
+| `main` | `98822e1` — merge of PR #165; nothing open (0 PRs, 0 issues) |
+| ✅ RustOS Verify | green (`verify` required check) |
+| 🦀 Master Pipeline | green; latest release **`v1.0.267`**, still exactly 3 assets |
+| 🌐 Pages | **enabled and live**: `https://ezdev0.github.io/RustOS/`, `build_type: workflow`, HTTPS enforced |
+| Tests | 66 Python (5 skipped without `rustc`), 83 `rustos-web` lib, 35 contract → 184 |
+| Docs gate | `python3 tools/rustos.py docs` → ok |
+| Code size | 15 394 lines of Rust (kernel 9 334 · `rustos-web` 5 873 · builder 187) + 1 851 Python |
+
+### The website (`site/`)
+
+| File | Lines | Purpose |
+| --- | --- | --- |
+| `site/index.html` | 595 | the whole page: hero, desktop mockup, boot, engine, network, architecture, quality, run-it, docs |
+| `site/assets/styles.css` | 701 | design tokens, glass panels, all animations, responsive + reduced-motion |
+| `site/assets/app.js` | 280 | boot-log typewriter, counters, reveal observer, tabs, copy buttons, menu, clock |
+| `site/404.html` | 40 | themed not-found page |
+
+No build step, no dependencies, ~100 KiB in total. Facts on the page (line
+counts, log lines, commands, roadmap) are copied from the repository, and the
+release tag in the header is stamped by the Pages workflow at build time.
+
+### What the Pages work cost in settings
+
+Two gates, both UI-only for the automation token (`403` from the API):
+
+1. organization policy *Member privileges → Pages creation → Public* — without
+   it the repo page says *"Pages on this repository are disabled"*,
+2. repository *Settings → Pages → Source: GitHub Actions* — without it the
+   workflow logs `Get Pages site failed` and skips the deploy.
+
+`workflow_dispatch` is also unreachable for the token (`gh workflow run` →
+`403`), so publishing is triggered by a `site/**` change on `main`. Details and
+the click paths: [ci.md](ci.md#the-pages-site).

@@ -37,11 +37,15 @@ python3 -m http.server 8080 --directory site
 
 ## Deploy
 
-Pushes to `main` touching `site/**` rebuild and deploy automatically. The first
-deployment requires one manual step in the repository settings:
+Live at **https://ezdev0.github.io/RustOS/** — Pages is enabled with
+`build_type: workflow`, HTTPS enforced, source `main` /.
 
-> **Settings → Pages → Build and deployment → Source: GitHub Actions**
+Pushes to `main` that touch `site/**` rebuild and deploy automatically.
+`workflow_dispatch` is declared but the automation token cannot use it
+(`gh workflow run` → `403`), so the practical trigger is a `site/**` change on
+`main`; `Actions → Pages → Re-run all jobs` works from the web UI.
 
-Until that is set, the workflow skips publishing with a warning instead of
-failing (see `Configure Pages` / `continue-on-error` in the workflow), so the
-rest of CI stays green.
+If a run logs `Get Pages site failed`, the repository source is not set to
+GitHub Actions; if *Settings → Pages* says *"Pages on this repository are
+disabled"*, the organization policy is closed. Both, with the exact click path,
+are documented in [`../docs/ci.md`](../docs/ci.md#troubleshooting-pages-on-this-repository-are-disabled).
