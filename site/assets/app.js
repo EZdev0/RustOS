@@ -1,280 +1,285 @@
-/* RustOS product page — tiny, dependency-free interactions. */
+/* RustOS Pages: dependency-free interactions; content remains usable without JS. */
 (function () {
   "use strict";
-
   window.__rustosReady = true;
 
-  var reduceMotion = window.matchMedia
-    ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    : false;
+  var root = document.documentElement;
+  var reduceQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  var reduceMotion = reduceQuery.matches;
+  var raf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : function (fn) { return window.setTimeout(fn, 16); };
+  var caf = window.cancelAnimationFrame ? window.cancelAnimationFrame.bind(window) : window.clearTimeout.bind(window);
+  function all(selector, parent) { return Array.prototype.slice.call((parent || document).querySelectorAll(selector)); }
+  function one(selector, parent) { return (parent || document).querySelector(selector); }
 
-  // every browser has these; the fallbacks keep the page working in old or
-  // embedded webviews (and in DOM test harnesses) instead of throwing.
-  var raf = typeof window.requestAnimationFrame === "function"
-    ? window.requestAnimationFrame.bind(window)
-    : function (fn) { return window.setTimeout(function () { fn(now()); }, 16); };
-  function now() {
-    return window.performance && window.performance.now ? window.performance.now() : Date.now();
+  /* Header, progress and current section. */
+  var header = one("#siteHeader");
+  var progress = one("#scrollProgress");
+  var navLinks = all("#navLinks a");
+  var sections = all("main section[id]");
+  function updateScroll() {
+    var y = window.scrollY || document.documentElement.scrollTop;
+    var max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    if (progress) progress.style.width = Math.min(100, y / max * 100) + "%";
+    if (header) header.classList.toggle("scrolled", y > 20);
   }
+  updateScroll();
+  window.addEventListener("scroll", updateScroll, { passive: true });
 
-  /* ── boot log typewriter ─────────────────────────────────────────────── */
-  var BOOT_LINES = [
-    // Verbatim lines from the kernel's COM1 banner and the e1000 bring-up log
-    // (see docs/ci.md and docs/network_debugging.md).
-    ["dim", "[boot] RustOS 0.2.0 entering kernel_main"],
-    ["dim", "[boot] physical memory mapped at 0x..."],
-    ["dim", "[boot] heap ready (16384 KiB)"],
-    ["dim", "[boot] framebuffer 800x600 (3 bpp)"],
-    ["dim", "[net] e1000 pci: command=0x0007 master=yes memory=yes"],
-    ["dim", "[net] e1000 up (device 100e): bar=0xfeb80000 mmio=0x... mac=52:54:00:12:34:56"],
-    ["dim", "[net] e1000 loopback: ok (tdh=1 rdh=1 tx_status=0x01 rx_status=0x01)"],
-    ["net", "[net] rx frame #0 len=64 ethertype=0x0806"],
-    ["net", "[net] dhcp: ip=10.0.2.15/24 gw=10.0.2.2 dns=10.0.2.3"],
-    ["net", "[net] online: 10.0.2.2 answered ping seq=0 (e1000)"],
-    ["ok", "[boot] entering scheduler loop"]
-  ];
-
-  var logEl = document.getElementById("bootLog");
-  var caretEl = document.createElement("span");
-  caretEl.className = "caret";
-  caretEl.setAttribute("aria-hidden", "true");
-
-  function typeBootLog() {
-    if (!logEl) return;
-    logEl.textContent = "";
-    logEl.appendChild(caretEl);
-
-    if (reduceMotion) {
-      BOOT_LINES.forEach(function (line) {
-        appendLine(line[0], line[1], true);
-      });
-      return;
-    }
-
-    var line = 0;
-    var char = 0;
-    var current = null;
-
-    function step() {
-      if (line >= BOOT_LINES.length) {
-        window.setTimeout(typeBootLog, 5200);
-        return;
-      }
-      if (!current) {
-        current = appendLine(BOOT_LINES[line][0], "", false);
-      }
-      var text = BOOT_LINES[line][1];
-      if (char < text.length) {
-        char += 2;
-        current.textContent = text.slice(0, char);
-        window.setTimeout(step, 8);
-      } else {
-        current.textContent = text;
-        line += 1;
-        char = 0;
-        current = null;
-        window.setTimeout(step, 170);
-      }
-    }
-    step();
-  }
-
-  function appendLine(kind, text, instant) {
-    var span = document.createElement("span");
-    span.className = kind === "net" ? "ln-net" : kind === "ok" ? "ln-ok" : "ln-dim";
-    span.textContent = instant ? text : "";
-    // keep the blinking caret as the last child of the <pre>
-    logEl.insertBefore(span, caretEl);
-    logEl.insertBefore(document.createTextNode("\n"), caretEl);
-    return span;
-  }
-
-  typeBootLog();
-
-  /* ── clocks ──────────────────────────────────────────────────────────── */
-  var clockEl = document.getElementById("deskClock");
-  function tickClock() {
-    if (!clockEl) return;
-    var now = new Date();
-    var hh = String(now.getHours()).padStart(2, "0");
-    var mm = String(now.getMinutes()).padStart(2, "0");
-    clockEl.textContent = hh + ":" + mm;
-  }
-  tickClock();
-  window.setInterval(tickClock, 15000);
-
-  var yearEl = document.getElementById("footYear");
-  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
-
-  /* ── scroll reveal ───────────────────────────────────────────────────── */
-  var revealables = Array.prototype.slice.call(document.querySelectorAll("[data-reveal]"));
-  if ("IntersectionObserver" in window && !reduceMotion) {
-    var revealObserver = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          var el = entry.target;
-          var siblings = Array.prototype.slice.call(el.parentNode.children);
-          var index = siblings.indexOf(el);
-          el.style.transitionDelay = Math.min(index, 6) * 60 + "ms";
-          el.classList.add("in");
-          revealObserver.unobserve(el);
-        }
-      });
-    }, { rootMargin: "0px 0px -12% 0px", threshold: 0.12 });
-    revealables.forEach(function (el) { revealObserver.observe(el); });
-  } else {
-    revealables.forEach(function (el) { el.classList.add("in"); });
-  }
-
-  /* ── animated counters ───────────────────────────────────────────────── */
-  var counters = Array.prototype.slice.call(document.querySelectorAll("[data-count]"));
-  function countUp(el) {
-    var target = parseInt(el.getAttribute("data-count"), 10) || 0;
-    var suffix = el.getAttribute("data-suffix") || "";
-    if (reduceMotion || target === 0) {
-      el.textContent = format(target) + suffix;
-      return;
-    }
-    var start = now();
-    var duration = 1400;
-    function frame(now) {
-      var t = Math.min((now - start) / duration, 1);
-      var eased = 1 - Math.pow(1 - t, 3);
-      el.textContent = format(Math.round(target * eased)) + suffix;
-      if (t < 1) raf(frame);
-      else el.textContent = format(target) + suffix;
-    }
-    raf(frame);
-  }
-  function format(n) {
-    return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  }
   if ("IntersectionObserver" in window) {
-    var countObserver = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          countUp(entry.target);
-          countObserver.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.5 });
-    counters.forEach(function (el) { countObserver.observe(el); });
-  } else {
-    counters.forEach(countUp);
-  }
-
-  /* ── nav state ───────────────────────────────────────────────────────── */
-  var nav = document.getElementById("nav");
-  function onScroll() {
-    if (!nav) return;
-    if (window.scrollY > 12) nav.classList.add("scrolled");
-    else nav.classList.remove("scrolled");
-  }
-  onScroll();
-  window.addEventListener("scroll", onScroll, { passive: true });
-
-  var burger = document.getElementById("navBurger");
-  var links = document.getElementById("navLinks");
-  if (burger && links) {
-    burger.addEventListener("click", function () {
-      var open = links.classList.toggle("open");
-      burger.setAttribute("aria-expanded", open ? "true" : "false");
-    });
-    links.addEventListener("click", function (event) {
-      if (event.target.tagName === "A") {
-        links.classList.remove("open");
-        burger.setAttribute("aria-expanded", "false");
-      }
-    });
-  }
-
-  var sections = Array.prototype.slice.call(document.querySelectorAll("main section[id]"));
-  var navAnchors = links ? Array.prototype.slice.call(links.querySelectorAll("a")) : [];
-  if ("IntersectionObserver" in window && sections.length) {
     var sectionObserver = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
         if (!entry.isIntersecting) return;
-        var id = entry.target.id;
-        navAnchors.forEach(function (a) {
-          a.classList.toggle("active", a.getAttribute("href") === "#" + id);
-        });
+        navLinks.forEach(function (link) { link.classList.toggle("active", link.getAttribute("href") === "#" + entry.target.id); });
       });
-    }, { rootMargin: "-45% 0px -50% 0px" });
+    }, { rootMargin: "-42% 0px -50% 0px", threshold: 0 });
     sections.forEach(function (section) { sectionObserver.observe(section); });
   }
 
-  /* ── cursor glow on cards ────────────────────────────────────────────── */
-  if (!reduceMotion) {
-    document.querySelectorAll(".card").forEach(function (card) {
-      card.addEventListener("pointermove", function (event) {
-        var rect = card.getBoundingClientRect();
-        card.style.setProperty("--mx", (event.clientX - rect.left) + "px");
-        card.style.setProperty("--my", (event.clientY - rect.top) + "px");
-      });
+  var menuButton = one("#menuButton");
+  var nav = one("#navLinks");
+  function closeMobileMenu() {
+    if (!menuButton || !nav) return;
+    nav.classList.remove("open");
+    menuButton.setAttribute("aria-expanded", "false");
+  }
+  if (menuButton && nav) {
+    menuButton.addEventListener("click", function () {
+      var open = nav.classList.toggle("open");
+      menuButton.setAttribute("aria-expanded", String(open));
     });
+    nav.addEventListener("click", function (event) { if (event.target.closest("a")) closeMobileMenu(); });
   }
 
-  /* ── tabs ────────────────────────────────────────────────────────────── */
-  var tabButtons = Array.prototype.slice.call(document.querySelectorAll(".tab-btn"));
-  var tabPanels = Array.prototype.slice.call(document.querySelectorAll(".tab-panel"));
-  tabButtons.forEach(function (button) {
+  /* Reveal only when elements enter the viewport. */
+  var reveals = all("[data-reveal]");
+  if ("IntersectionObserver" in window && !reduceMotion) {
+    var revealObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("is-visible");
+        revealObserver.unobserve(entry.target);
+      });
+    }, { rootMargin: "0px 0px -9% 0px", threshold: .08 });
+    reveals.forEach(function (element) { revealObserver.observe(element); });
+  } else {
+    reveals.forEach(function (element) { element.classList.add("is-visible"); });
+  }
+
+  /* Decorative signal field. It sleeps in hidden tabs and for reduced motion. */
+  var canvas = one("#signalCanvas");
+  var ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+  var particles = [];
+  var fieldFrame = 0;
+  var fieldRunning = false;
+  function resizeField() {
+    if (!canvas || !ctx) return;
+    var ratio = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(window.innerWidth * ratio);
+    canvas.height = Math.round(window.innerHeight * ratio);
+    canvas.style.width = window.innerWidth + "px";
+    canvas.style.height = window.innerHeight + "px";
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    var count = Math.max(18, Math.min(48, Math.floor(window.innerWidth / 28)));
+    particles = [];
+    for (var i = 0; i < count; i += 1) {
+      particles.push({ x: Math.random() * window.innerWidth, y: Math.random() * window.innerHeight, vx: (Math.random() - .5) * .16, vy: (Math.random() - .5) * .16, r: Math.random() * 1.3 + .4 });
+    }
+    drawField(true);
+  }
+  function drawField(staticOnly) {
+    if (!ctx || !canvas) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    ctx.clearRect(0, 0, w, h);
+    particles.forEach(function (p, index) {
+      if (!staticOnly) {
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < -10) p.x = w + 10; if (p.x > w + 10) p.x = -10;
+        if (p.y < -10) p.y = h + 10; if (p.y > h + 10) p.y = -10;
+      }
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fillStyle = index % 5 === 0 ? "rgba(255,120,73,.7)" : "rgba(87,230,214,.42)"; ctx.fill();
+    });
+    for (var a = 0; a < particles.length; a += 1) {
+      for (var b = a + 1; b < particles.length; b += 1) {
+        var dx = particles[a].x - particles[b].x, dy = particles[a].y - particles[b].y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > 118) continue;
+        ctx.beginPath(); ctx.moveTo(particles[a].x, particles[a].y); ctx.lineTo(particles[b].x, particles[b].y);
+        ctx.strokeStyle = "rgba(87,230,214," + ((1 - dist / 118) * .12) + ")"; ctx.lineWidth = .6; ctx.stroke();
+      }
+    }
+  }
+  function fieldLoop() {
+    if (!fieldRunning) return;
+    drawField(false);
+    fieldFrame = raf(fieldLoop);
+  }
+  function startField() { if (!ctx || reduceMotion || fieldRunning) return; fieldRunning = true; fieldLoop(); }
+  function stopField() { fieldRunning = false; if (fieldFrame) caf(fieldFrame); }
+  if (ctx) {
+    resizeField(); startField();
+    window.addEventListener("resize", resizeField, { passive: true });
+    document.addEventListener("visibilitychange", function () { if (document.hidden) stopField(); else startField(); });
+  }
+
+  /* Desktop preview: switch applications and drag the active window. */
+  var dockApps = all("[data-open-app]");
+  var windows = all("[data-window]");
+  var osStatus = one("#osStatus");
+  var appStatus = { browser: "HTTP page rendered", terminal: "COM1 attached", tasks: "executor healthy" };
+  dockApps.forEach(function (button) {
     button.addEventListener("click", function () {
-      var target = button.getAttribute("data-tab");
-      tabButtons.forEach(function (b) {
-        b.classList.toggle("is-active", b === button);
-        b.setAttribute("aria-selected", b === button ? "true" : "false");
+      var target = button.getAttribute("data-open-app");
+      dockApps.forEach(function (item) { item.classList.toggle("is-active", item === button); });
+      windows.forEach(function (win) {
+        var match = win.getAttribute("data-window") === target;
+        win.hidden = !match; win.classList.toggle("is-active", match);
       });
-      tabPanels.forEach(function (panel) {
-        panel.classList.toggle("is-active", panel.getAttribute("data-panel") === target);
-      });
+      if (osStatus) osStatus.textContent = appStatus[target] || "system online";
     });
   });
 
-  /* ── copy buttons ────────────────────────────────────────────────────── */
-  Array.prototype.slice.call(document.querySelectorAll("[data-copy]")).forEach(function (button) {
+  var desktop = one("#osDesktop");
+  windows.forEach(function (win) {
+    var handle = one("[data-drag-handle]", win);
+    if (!handle || !desktop) return;
+    var dragging = false, startX = 0, startY = 0, originX = 0, originY = 0;
+    handle.addEventListener("pointerdown", function (event) {
+      if (window.innerWidth < 600) return;
+      dragging = true; startX = event.clientX; startY = event.clientY;
+      var winRect = win.getBoundingClientRect(), deskRect = desktop.getBoundingClientRect();
+      originX = winRect.left - deskRect.left; originY = winRect.top - deskRect.top;
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointermove", function (event) {
+      if (!dragging) return;
+      var deskRect = desktop.getBoundingClientRect();
+      var maxX = Math.max(0, deskRect.width - win.offsetWidth), maxY = Math.max(0, deskRect.height - win.offsetHeight - 34);
+      var x = Math.max(0, Math.min(maxX, originX + event.clientX - startX));
+      var y = Math.max(0, Math.min(maxY, originY + event.clientY - startY));
+      win.style.left = x + "px"; win.style.top = y + "px";
+    });
+    function endDrag() { dragging = false; }
+    handle.addEventListener("pointerup", endDrag); handle.addEventListener("pointercancel", endDrag);
+  });
+
+  var osClock = one("#osClock");
+  function tickClock() {
+    if (!osClock) return;
+    var date = new Date();
+    osClock.textContent = String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+  }
+  tickClock(); window.setInterval(tickClock, 15000);
+
+  /* Component inspector. */
+  var featureData = {
+    compositor: { title: "Software compositor", text: "Draws windows, shadows and effects into a back buffer, then repaints damaged regions instead of redrawing the entire desktop.", link: "https://github.com/EZdev0/RustOS/tree/main/kernel/src/desktop", label: "Inspect desktop source ↗" },
+    executor: { title: "Lock-free async executor", text: "Schedules tasks without a lock-based ready queue. Keyboard, mouse, timer and network work can progress without turning the kernel into callback chains.", link: "https://github.com/EZdev0/RustOS/tree/main/kernel/src/task", label: "Inspect executor source ↗" },
+    filesystem: { title: "Panic-safe in-memory FS", text: "Normalises paths and returns explicit errors instead of panicking. Desktop apps can read and write without pulling a host filesystem into the kernel.", link: "https://github.com/EZdev0/RustOS/tree/main/kernel/src", label: "Inspect kernel source ↗" },
+    apps: { title: "Desktop applications", text: "Browser, terminal, notepad, files, task manager, settings and updater exercise the same compositor and event paths instead of living in isolated demos.", link: "https://github.com/EZdev0/RustOS/tree/main/kernel/src/desktop", label: "Inspect app source ↗" }
+  };
+  var featureTitle = one("#featureTitle"), featureText = one("#featureText"), featureLink = one("#featureLink"), featureVisual = one("#featureVisual");
+  all("[data-feature]").forEach(function (button) {
     button.addEventListener("click", function () {
-      var panel = button.closest(".tab-panel");
-      var text = panel ? panel.querySelector("code").textContent : "";
-      function done() {
-        button.textContent = "Copied";
-        button.classList.add("done");
-        window.setTimeout(function () {
-          button.textContent = "Copy";
-          button.classList.remove("done");
-        }, 1600);
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done, fallback);
-      } else {
-        fallback();
-      }
-      function fallback() {
-        var area = document.createElement("textarea");
-        area.value = text;
-        area.setAttribute("readonly", "");
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        try { document.execCommand("copy"); done(); } catch (err) { /* ignore */ }
-        document.body.removeChild(area);
-      }
+      var key = button.getAttribute("data-feature"), data = featureData[key]; if (!data) return;
+      all("[data-feature]").forEach(function (tab) { var active = tab === button; tab.classList.toggle("is-active", active); tab.setAttribute("aria-selected", String(active)); });
+      featureTitle.textContent = data.title; featureText.textContent = data.text; featureLink.href = data.link; featureLink.textContent = data.label; featureVisual.setAttribute("data-mode", key);
     });
   });
 
-  /* ── dock: bring windows forward ─────────────────────────────────────── */
-  var wins = Array.prototype.slice.call(document.querySelectorAll("[data-win]"));
-  var z = 10;
-  wins.forEach(function (win) {
-    win.addEventListener("pointerdown", function () {
-      z += 1;
-      win.style.zIndex = String(z);
-    });
-    win.addEventListener("keydown", function (event) {
-      if (event.key === "Enter" || event.key === " ") {
-        z += 1;
-        win.style.zIndex = String(z);
-      }
+  /* Boot playback and step markers. */
+  var bootLines = [
+    "[boot] RustOS 0.2.0 entering kernel_main",
+    "[boot] physical memory mapped",
+    "[boot] heap ready (16384 KiB)",
+    "[boot] framebuffer 800x600",
+    "[net] e1000 loopback: ok",
+    "[net] dhcp: ip=10.0.2.15/24",
+    "[net] online: 10.0.2.2 answered ping",
+    "[boot] entering scheduler loop"
+  ];
+  var bootLog = one("#liveBootLog"), bootMeter = one("#bootMeter"), replayBoot = one("#replayBoot"), bootToken = 0;
+  function markBootStep(index) {
+    var map = [0, 1, 1, 2, 3, 3, 3, 4];
+    all("[data-boot-step]").forEach(function (button) { button.classList.toggle("is-active", Number(button.getAttribute("data-boot-step")) === map[index]); });
+  }
+  function playBoot() {
+    if (!bootLog || !bootMeter) return;
+    bootToken += 1; var token = bootToken, line = 0; bootLog.textContent = ""; bootMeter.style.width = "0%";
+    if (reduceMotion) { bootLog.textContent = bootLines.join("\n"); bootMeter.style.width = "100%"; markBootStep(bootLines.length - 1); return; }
+    function addLine() {
+      if (token !== bootToken || line >= bootLines.length) return;
+      var span = document.createElement("span"); span.textContent = bootLines[line];
+      if (bootLines[line].indexOf("[net]") === 0) span.className = "boot-net";
+      if (line === bootLines.length - 1) span.className = "boot-ok";
+      bootLog.appendChild(span); bootLog.appendChild(document.createTextNode("\n"));
+      bootMeter.style.width = ((line + 1) / bootLines.length * 100) + "%"; markBootStep(line); line += 1; window.setTimeout(addLine, line < 4 ? 270 : 410);
+    }
+    addLine();
+  }
+  if (replayBoot) replayBoot.addEventListener("click", playBoot);
+  if (bootLog) {
+    if ("IntersectionObserver" in window) {
+      var bootObserver = new IntersectionObserver(function (entries) { if (entries[0].isIntersecting) { playBoot(); bootObserver.disconnect(); } }, { threshold: .4 });
+      bootObserver.observe(bootLog);
+    } else playBoot();
+  }
+  all("[data-boot-step]").forEach(function (button) { button.addEventListener("click", function () { var target = Number(button.getAttribute("data-boot-step")); var lineMap = [0, 2, 3, 5, 7]; bootToken += 1; bootLog.textContent = bootLines.slice(0, lineMap[target] + 1).join("\n"); bootMeter.style.width = ((lineMap[target] + 1) / bootLines.length * 100) + "%"; markBootStep(lineMap[target]); }); });
+
+  /* Browser pipeline inspector. */
+  var stages = {
+    url: { file: "url.rs", title: "Bounded URL parsing", description: "Parses and normalises HTTP URLs, resolves relative references and builds the Host header without depending on a standard library.", limit: "2,048 characters", code: '<span class="kw">let</span> target = Url::<span class="fn">parse</span>(input)?;\n<span class="kw">let</span> request = target.<span class="fn">request_target</span>();\n<span class="comment">// explicit bounds, no panic path</span>' },
+    http: { file: "http.rs", title: "Incremental HTTP decoding", description: "Consumes arbitrary network chunks, validates framing and handles Content-Length, chunked bodies and read-until-close responses.", limit: "16 KiB headers", code: '<span class="kw">for</span> chunk <span class="kw">in</span> socket_chunks {\n  parser.<span class="fn">feed</span>(chunk)?;\n}\n<span class="comment">// split boundaries are not trusted</span>' },
+    html: { file: "html.rs", title: "Forgiving document construction", description: "Tokenises hostile markup, repairs common structure errors and builds a bounded document tree suitable for a Ring-0 environment.", limit: "20,000 nodes", code: '<span class="kw">let</span> document = Document::<span class="fn">parse</span>(html);\n<span class="kw">for</span> node <span class="kw">in</span> document.nodes() {\n  <span class="fn">visit</span>(node);\n}' },
+    css: { file: "stylesheet.rs", title: "Small, explicit CSS subset", description: "Applies tag, class, ID and compound selectors with specificity ordering. Unsupported browser features are ignored rather than guessed.", limit: "256 rules", code: '<span class="kw">let</span> sheet = StyleSheet::<span class="fn">parse</span>(css);\n<span class="kw">let</span> style = sheet.<span class="fn">cascade</span>(node);\n<span class="comment">// bounded rule set</span>' },
+    layout: { file: "layout.rs", title: "Flat display-list output", description: "Flows block and inline content, wraps text and emits rectangles and glyph runs the kernel compositor can draw directly.", limit: "20,000 commands", code: '<span class="kw">let</span> layout = <span class="fn">layout</span>(&document, viewport);\n<span class="kw">for</span> cmd <span class="kw">in</span> layout.commands {\n  compositor.<span class="fn">draw</span>(cmd);\n}' }
+  };
+  var stageFile = one("#stageFile"), stageTitle = one("#stageTitle"), stageDescription = one("#stageDescription"), stageLimit = one("#stageLimit"), stageCode = one("#stageCode");
+  all("[data-stage]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var key = button.getAttribute("data-stage"), data = stages[key]; if (!data) return;
+      all("[data-stage]").forEach(function (item) { item.classList.toggle("is-active", item === button); });
+      stageFile.textContent = data.file; stageTitle.textContent = data.title; stageDescription.textContent = data.description; stageLimit.textContent = data.limit; stageCode.innerHTML = data.code;
     });
   });
+
+  /* Network nodes provide compact status feedback without changing claims. */
+  var netStatus = { e1000: "Intel 8254x family · QEMU-tested", rtl8139: "Realtek RTL8139 · QEMU-tested", stack: "ARP · ICMP · DHCP · DNS · TCP", http: "HTTP/1.1 · port 80 · no TLS today" };
+  all("[data-net]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      all("[data-net]").forEach(function (node) { node.classList.toggle("is-active", node === button); });
+      if (osStatus) osStatus.textContent = netStatus[button.getAttribute("data-net")];
+    });
+  });
+
+  /* Run tabs and copy buttons. */
+  all("[data-run-tab]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var target = button.getAttribute("data-run-tab");
+      all("[data-run-tab]").forEach(function (tab) { var active = tab === button; tab.classList.toggle("is-active", active); tab.setAttribute("aria-selected", String(active)); });
+      all("[data-run-panel]").forEach(function (panel) { var active = panel.getAttribute("data-run-panel") === target; panel.hidden = !active; panel.classList.toggle("is-active", active); });
+    });
+  });
+  all("[data-copy]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var code = one("code", button.parentNode); if (!code) return;
+      function done() { button.textContent = "Copied"; window.setTimeout(function () { button.textContent = "Copy"; }, 1300); }
+      function fallback() { var area = document.createElement("textarea"); area.value = code.textContent; area.style.position = "fixed"; area.style.opacity = "0"; document.body.appendChild(area); area.select(); try { document.execCommand("copy"); done(); } catch (ignore) {} document.body.removeChild(area); }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code.textContent).then(done, fallback); else fallback();
+    });
+  });
+
+  /* Keyboard command menu. */
+  var command = one("#commandMenu"), commandButton = one("#commandButton"), commandClose = one("#commandClose");
+  function openCommand() { if (!command) return; if (typeof command.showModal === "function") command.showModal(); else command.setAttribute("open", ""); }
+  function closeCommand() { if (!command) return; if (typeof command.close === "function") command.close(); else command.removeAttribute("open"); }
+  if (commandButton) commandButton.addEventListener("click", openCommand);
+  if (commandClose) commandClose.addEventListener("click", closeCommand);
+  if (command) command.addEventListener("click", function (event) { if (event.target.closest("a")) closeCommand(); });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "/" && !event.ctrlKey && !event.metaKey && !/input|textarea/i.test(document.activeElement.tagName)) { event.preventDefault(); openCommand(); }
+    if (command && command.hasAttribute("open") && /^[1-5]$/.test(event.key)) { var link = all("a", command)[Number(event.key) - 1]; if (link) { link.click(); closeCommand(); } }
+  });
+
+  var footerYear = one("#footerYear"); if (footerYear) footerYear.textContent = String(new Date().getFullYear());
+  root.classList.add("ready");
 })();
