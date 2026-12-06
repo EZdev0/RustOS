@@ -17,7 +17,6 @@ use crate::style::Style;
 /// Upper bound on rules kept per document (protects the 16 MiB heap).
 pub const MAX_RULES: usize = 256;
 
-/// One compound selector, e.g. `div.notice#main`.
 /// Is this character a combinator? `>`/`+`/`~` are explicit ones and ASCII
 /// whitespace is the descendant combinator. Only the right-most compound of a
 /// complex selector is used as the subject, so all of them split equally.
@@ -25,6 +24,7 @@ fn is_combinator(character: char) -> bool {
     matches!(character, '>' | '+' | '~') || character.is_ascii_whitespace()
 }
 
+/// One compound selector, e.g. `div.notice#main`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Selector {
     /// Required tag name.
@@ -42,9 +42,7 @@ impl Selector {
         // Whitespace *is* the descendant combinator, so it has to split too —
         // otherwise `.nav a` would be read as one compound (`a.nav`) and the
         // rule would silently match the wrong elements.
-        let subject = input
-            .rsplit(is_combinator)
-            .find(|part| !part.trim().is_empty())?;
+        let subject = input.rsplit(is_combinator).find(|part| !part.trim().is_empty())?;
         // Drop pseudo-classes/pseudo-elements (`a:hover`, `p::first-line`).
         let subject = subject.split(':').next().unwrap_or("");
         // Drop attribute selectors (`[href]`, `[type="x"]`).

@@ -64,7 +64,28 @@ jobs:
           components: rustfmt
 
       - name: 🖋️ Check formatting
-        run: cargo fmt --all -- --check
+        # `cargo fmt --check` prints a unified diff, but the job log lives on a
+        # storage host that tooling (and the agent) cannot always reach. Publish
+        # the tail as annotations so the exact diff is readable through the
+        # checks API.
+        shell: bash
+        run: |
+          if cargo fmt --all -- --check > fmt.log 2>&1; then
+            echo "Formatting is clean."
+            exit 0
+          fi
+          tail -n 80 fmt.log
+          python3 tools/rustos.py annotate --file fmt.log --limit 40 || true
+          exit 1
+
+      - name: 📤 Upload fmt log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fmt.log
+          path: fmt.log
+          retention-days: 7
+          if-no-files-found: ignore
 
   # ──────────────────────────────────────────────────────────────────────────
   # Clippy: host crates (fast) and the bare-metal kernel target
