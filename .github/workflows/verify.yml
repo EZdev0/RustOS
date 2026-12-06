@@ -75,7 +75,10 @@ jobs:
             exit 0
           fi
           tail -n 80 fmt.log
-          python3 tools/rustos.py annotate --file fmt.log --limit 40 || true
+          # Only the diff lines are useful; the log also contains rustup noise
+          # about auto-installing the pinned toolchain.
+          { grep -E '^(Diff in|[-+][^-+])' fmt.log || true; } > fmt-diff.txt
+          python3 tools/rustos.py annotate --file fmt-diff.txt --limit 40 || true
           exit 1
 
       - name: 📤 Upload fmt log
