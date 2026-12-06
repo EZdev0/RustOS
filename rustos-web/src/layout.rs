@@ -33,6 +33,8 @@ pub const PAGE_PADDING: u32 = 10;
 pub const MAX_CMDS: usize = 20_000;
 /// Maximum page height in pixels.
 pub const MAX_PAGE_HEIGHT: u32 = 200_000;
+/// Maximum number of clickable link areas (hard heap guard).
+pub const MAX_LINKS: usize = 4_096;
 
 /// A single painting operation in absolute page coordinates.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +109,21 @@ impl Default for LayoutOptions {
     }
 }
 
+/// One clickable region of the page: the text run of an `<a href>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkBox {
+    /// Left edge in page coordinates.
+    pub x: i32,
+    /// Top edge in page coordinates.
+    pub y: i32,
+    /// Width in pixels.
+    pub w: u32,
+    /// Height in pixels.
+    pub h: u32,
+    /// Target as written in the markup (may be relative).
+    pub href: String,
+}
+
 /// The result of laying out a document.
 #[derive(Debug, Clone, Default)]
 pub struct Layout {
@@ -118,6 +135,8 @@ pub struct Layout {
     pub width: u32,
     /// True when a cap was hit and the page is incomplete.
     pub truncated: bool,
+    /// Clickable link areas in display order, bounded by [`MAX_LINKS`].
+    pub links: Vec<LinkBox>,
 }
 
 impl Layout {
@@ -130,6 +149,25 @@ impl Layout {
         self.cmds
             .iter()
             .filter(move |cmd| cmd.is_visible_in(scroll, viewport_height))
+    }
+
+    /// The link target under page coordinates `(x, y)`, if any.
+    ///
+    /// Coordinates are page coordinates (the same space as [`DrawCmd`]), so the
+    /// caller adds its scroll offset *before* asking. The first match wins, which
+    /// is the top-most link for overlapping boxes.
+    pub fn hyperlink_at(&self, x: i32, y: i32) -> Option<&str> {
+        self.links
+            .iter()
+            .find(|link| {
+                let x = x as i64;
+                let y = y as i64;
+                x >= link.x as i64
+                    && x < link.x as i64 + link.w as i64
+                    && y >= link.y as i64
+                    && y < link.y as i64 + link.h as i64
+            })
+            .map(|link| link.href.as_str())
     }
 
     /// Largest useful scroll offset for a viewport of `viewport_height`.
@@ -158,16 +196,22 @@ struct InlineStyle {
     color: Color,
     underline: bool,
     preformatted: bool,
+    /// Index into the layouter's href table while inside an `<a href>`.
+    ///
+    /// An index (not the string) keeps `InlineStyle` `Copy`, so run merging and
+    /// the segment lists stay as cheap as before.
+    link: Option<u16>,
 }
 
 impl InlineStyle {
-    fn new(style: &Style, fallback_color: Color) -> Self {
+    fn new(style: &Style, fallback_color: Color, link: Option<u16>) -> Self {
         Self {
             scale: style.font_scale.clamp(1, 4),
             bold: style.bold,
             color: style.color.unwrap_or(fallback_color),
             underline: style.underline,
             preformatted: style.preformatted,
+            link,
         }
     }
 
@@ -210,6 +254,12 @@ struct Layouter<'a> {
     inline_align: Align,
     list_stack: Vec<ListState>,
     truncated: bool,
+    /// Clickable areas collected while emitting text runs.
+    links: Vec<LinkBox>,
+    /// Distinct hrefs seen so far; `InlineStyle::link` indexes into this.
+    hrefs: Vec<String>,
+    /// Href of the `<a>` currently being laid out, if any.
+    current_link: Option<u16>,
 }
 
 /// Lay out a parsed document into a display list.
@@ -232,6 +282,9 @@ pub fn layout_document(document: &Document, options: LayoutOptions) -> Layout {
         inline_align: Align::Left,
         list_stack: Vec::new(),
         truncated: document.truncated,
+        links: Vec::new(),
+        hrefs: Vec::new(),
+        current_link: None,
     };
 
     let root_style = Style {
@@ -249,6 +302,7 @@ pub fn layout_document(document: &Document, options: LayoutOptions) -> Layout {
         height,
         width: page_width,
         truncated: layouter.truncated,
+        links: layouter.links,
     }
 }
 
@@ -265,6 +319,29 @@ impl Layouter<'_> {
         self.cmds.push(cmd);
     }
 
+    /// Intern `href` and return its index, reusing an equal entry.
+    fn intern_href(&mut self, href: &str) -> Option<u16> {
+        if let Some(index) = self.hrefs.iter().position(|known| known == href) {
+            return u16::try_from(index).ok();
+        }
+        let index = u16::try_from(self.hrefs.len()).ok()?;
+        self.hrefs.push(href.to_string());
+        Some(index)
+    }
+
+    /// Record the clickable area of one text run of a link.
+    fn push_link_box(&mut self, x: i32, y: i32, w: u32, h: u32, index: u16) {
+        if self.links.len() >= MAX_LINKS {
+            self.truncated = true;
+            return;
+        }
+        let href = match self.hrefs.get(index as usize) {
+            Some(href) => href.clone(),
+            None => return,
+        };
+        self.links.push(LinkBox { x, y, w, h, href });
+    }
+
     fn layout_node(&mut self, node: &Node, parent: &Style) {
         if !self.budget_left() {
             self.truncated = true;
@@ -272,7 +349,7 @@ impl Layouter<'_> {
         }
         match &node.kind {
             NodeKind::Text(text) => {
-                let inline = InlineStyle::new(parent, self.text_color);
+                let inline = InlineStyle::new(parent, self.text_color, self.current_link);
                 self.add_text(text, inline);
             }
             NodeKind::Document => {
@@ -289,7 +366,18 @@ impl Layouter<'_> {
                 if style.display == Display::None {
                     return;
                 }
+                // `a` is inline, so its text is laid out by the recursive walk
+                // below; the href has to travel with it. Push on entry, pop on
+                // exit so a nested element never inherits a stale link.
+                let saved_link = self.current_link;
+                if element.tag.eq_ignore_ascii_case("a") {
+                    self.current_link = element
+                        .attr("href")
+                        .filter(|href| !href.trim().is_empty())
+                        .and_then(|href| self.intern_href(href.trim()));
+                }
                 self.layout_element(node, &element.tag, &style, parent);
+                self.current_link = saved_link;
             }
         }
     }
@@ -342,13 +430,13 @@ impl Layouter<'_> {
                 });
                 self.y += size;
                 if let Some(alt) = node.attr("alt").filter(|alt| !alt.trim().is_empty()) {
-                    let inline = InlineStyle::new(style, self.text_color);
+                    let inline = InlineStyle::new(style, self.text_color, self.current_link);
                     self.add_text(&alloc::format!(" [{}]", alt), inline);
                 }
                 self.y += style.margin_after as u32;
             }
             "input" | "button" | "select" | "textarea" => {
-                let inline = InlineStyle::new(style, self.text_color);
+                let inline = InlineStyle::new(style, self.text_color, self.current_link);
                 let label = node
                     .attr("value")
                     .or_else(|| node.attr("placeholder"))
@@ -384,7 +472,7 @@ impl Layouter<'_> {
             "table" => self.layout_table(node, style),
             "iframe" | "embed" | "object" | "video" | "audio" | "canvas" | "svg" => {
                 self.flush_inline();
-                let inline = InlineStyle::new(style, Color::rgb(150, 150, 160));
+                let inline = InlineStyle::new(style, Color::rgb(150, 150, 160), self.current_link);
                 self.add_text(&alloc::format!("[unsupported: {tag}]"), inline);
                 self.flush_inline();
             }
@@ -737,6 +825,7 @@ impl Layouter<'_> {
                 color: self.text_color,
                 underline: false,
                 preformatted: false,
+                link: None,
             });
         self.check_break_run(style);
     }
@@ -880,6 +969,10 @@ impl Layouter<'_> {
                         h: 1,
                         color: style.color,
                     });
+                }
+                if let Some(index) = style.link {
+                    let height = style.line_height() + LINE_GAP;
+                    self.push_link_box(x, self.y as i32, width, height, index);
                 }
             }
             x += width as i32;
@@ -1276,5 +1369,42 @@ mod tests {
                 let _ = w;
             }
         }
+    }
+
+    #[test]
+    fn links_become_clickable_boxes() {
+        let page = layout("<p><a href=\"/docs/next\">next page</a></p>", 400);
+        assert_eq!(page.links.len(), 1, "one text run, one link area");
+        let link = page.links[0].clone();
+        assert_eq!(link.href, "/docs/next");
+        assert!(link.w > 0 && link.h > 0);
+        assert_eq!(page.hyperlink_at(link.x + 1, link.y + 1), Some("/docs/next"));
+        assert_eq!(page.hyperlink_at(link.x - 1, link.y), None);
+        assert_eq!(page.hyperlink_at(link.x + link.w as i32, link.y), None);
+        assert_eq!(page.hyperlink_at(link.x, link.y + link.h as i32 + 1), None);
+    }
+
+    #[test]
+    fn text_outside_a_link_is_not_clickable() {
+        let page = layout("<p>plain <a href=\"http://example.com/\">link</a></p>", 400);
+        assert_eq!(page.links.len(), 1);
+        assert_eq!(page.hyperlink_at(0, page.links[0].y), None);
+    }
+
+    #[test]
+    fn a_wrapped_link_produces_one_box_per_line() {
+        let text = "x".repeat(120);
+        let page = layout(&alloc::format!("<p><a href=\"/long\">{text}</a></p>"), 200);
+        assert!(page.links.len() > 1, "long link must wrap into several boxes");
+        assert!(page.links.iter().all(|link| link.href == "/long"));
+        let first = page.links[0].clone();
+        let second = page.links[1].clone();
+        assert!(second.y > first.y, "boxes follow the lines");
+    }
+
+    #[test]
+    fn anchors_without_href_are_not_links() {
+        let page = layout("<p><a name=\"top\">anchor</a></p>", 400);
+        assert!(page.links.is_empty());
     }
 }

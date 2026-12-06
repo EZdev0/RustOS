@@ -5,7 +5,7 @@ the compositor can blit. It is `#![no_std]` (with `alloc`), has **zero
 dependencies**, forbids `unsafe`, and runs its unit tests on the host.
 
 ```bash
-cargo test -p rustos-web --lib   # 87 tests, no QEMU, no bare-metal target
+cargo test -p rustos-web --lib   # 92 tests, no QEMU, no bare-metal target
 ```
 
 ---
@@ -84,6 +84,23 @@ pub enum DrawCmd {
     Text { x: i32, y: i32, scale: u8, bold: bool, color: Color, text: String },
 }
 ```
+
+Links are a *parallel* list rather than a field of `DrawCmd`, so the display
+list stays exactly as simple for the compositor and for
+`tools/webprobe.py` (which validates the dumped commands):
+
+```rust
+pub struct LinkBox { x: i32, y: i32, w: u32, h: u32, href: String }
+// Layout::links: Vec<LinkBox>   (≤ MAX_LINKS = 4096)
+// Layout::hyperlink_at(x, y) -> Option<&str>
+// PageEngine::link_at(x, y) / PageEngine::resolve_href(href) -> Option<Url>
+```
+
+Every text run of an `<a href>` becomes one box per line it occupies, in page
+coordinates; a wrapped link therefore yields several boxes with the same href.
+The kernel converts a click to page coordinates
+(`page_y = rel_y - TOOLBAR_HEIGHT + scroll`) and calls `BrowserApp::open` with
+the resolved URL. Anchors without `href` (`<a name=…>`) are not clickable.
 
 * Coordinates are absolute page pixels; the app subtracts the scroll offset.
 * Glyph advance is exactly `8 * scale` px, so the compositor can draw text with

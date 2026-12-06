@@ -37,8 +37,9 @@ Living list. Order is "next first"; every item names the file that would change.
 
 ## P1 - browser
 
-- [ ] Link clicking on the rendered page (hit-test the display list, then
-      `BrowserApp::open`) (`kernel/src/desktop/browser.rs`)
+- [x] Link clicking on the rendered page (`Layout::hyperlink_at` +
+      `BrowserApp::follow_link_at`) (`rustos-web/src/layout.rs`,
+      `kernel/src/desktop/browser.rs`)
 - [ ] Image decoding: PNG (zlib + filters) and baseline JPEG, drawn as
       `DrawCmd::Image` (`rustos-web/src/layout.rs`, `kernel/src/desktop/`)
 - [ ] Incremental layout: re-layout only the dirty subtree when a page streams

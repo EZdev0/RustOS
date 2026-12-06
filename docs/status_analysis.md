@@ -14,7 +14,7 @@ first.
 | CI (`verify.yml`) | green on `main` (run 43515811547, `3d48acb`) |
 | Release pipeline (`build.yml`) | green (run 43515811657, `3d48acb`) |
 | Networking | e1000 **and** rtl8139 reach `[net] online` in CI (ARP, ICMP, DHCP, HTTP frames) |
-| Tests | 71 Python tests (5 skipped without `rustc`), 87 `rustos-web` lib tests, 35 contract tests |
+| Tests | 71 Python tests (5 skipped without `rustc`), 92 `rustos-web` lib tests, 35 contract tests |
 | Docs gate | `python3 tools/rustos.py docs` → ok |
 | Open PRs | #157 (Dependabot: `bit_field` 0.10.3 → 0.10.4), all checks green |
 | Open issues | #156 only — an auto-generated "Build Success" report, i.e. noise |
@@ -105,7 +105,7 @@ the gate step succeeded, and `v1.0.258` carries exactly
 | ✅ RustOS Verify | green (`verify` required check) |
 | 🦀 Master Pipeline | green; latest release **`v1.0.267`**, still exactly 3 assets |
 | 🌐 Pages | **enabled and live**: `https://ezdev0.github.io/RustOS/`, `build_type: workflow`, HTTPS enforced |
-| Tests | 71 Python (5 skipped without `rustc`), 87 `rustos-web` lib, 35 contract → 193 |
+| Tests | 71 Python (5 skipped without `rustc`), 92 `rustos-web` lib, 35 contract → 198 |
 | Docs gate | `python3 tools/rustos.py docs` → ok |
 | Code size | 15 394 lines of Rust (kernel 9 334 · `rustos-web` 5 873 · builder 187) + 1 851 Python |
 
