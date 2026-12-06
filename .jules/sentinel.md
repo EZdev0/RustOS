@@ -52,3 +52,18 @@ Date and Title: 2026-12-06 - The Page Went Blank Without JavaScript, and Two API
 Finding: the landing page hid every `[data-reveal]` element on load (CSS `opacity: 0`) and revealed it from `app.js`. Worse, `app.js` died on its third line in a DOM without `matchMedia` (`TypeError: window.matchMedia is not a function`), so a browser that blocked the script — or any embedder without those APIs — showed an empty page: no reveals, no counters, no clock, no tabs.
 Root Cause: progressive enhancement was inverted (hide first, reveal later) and two browser APIs were assumed instead of feature-checked. A jsdom run against the real file exposed both; a screenshot would not have.
 Prevention: (1) an inline `<head>` script adds `.js` to `<html>`, and only `.js [data-reveal]` is hidden — with a 4 s failsafe that un-hides everything if `app.js` never sets `window.__rustosReady`, plus a `<noscript>` rule; (2) `matchMedia`/`requestAnimationFrame`/`performance.now` are guarded with fallbacks; (3) the page is validated in a real DOM (jsdom with the actual remote script) before merging, not only by reading the CSS.
+
+Date and Title: 2026-11-09 - Whitespace Is the Descendant Combinator (and was not treated as one)
+Finding: `Selector::parse` split complex selectors on `>`, `+` and `~` only. `.nav a` therefore stayed one string and was parsed as the compound `a.nav` — "an `a` that has the class `nav`", which matches almost nothing on a real page. Class-scoped rules, the most common form on the web, silently did nothing.
+Root Cause: the splitter listed the *explicit* combinators and forgot the implicit one. The module doc even said "the right-most compound is used", so the code contradicted its own contract.
+Prevention: `is_combinator()` treats ASCII whitespace as a combinator too, and the regression tests use a selector whose ancestor carries a class/id (`.nav a`, `#main p`, `body > div.content ul li.item`) — the shape that actually failed. Rule: when a parser handles "everything except a separator", enumerate the separator set from the grammar, not from memory (MDN: descendant combinator = one or more whitespace characters).
+
+Date and Title: 2026-11-09 - A Workflow Rewrote a Config It Did Not Own
+Finding: `.github/workflows/dependabot.yml` ran `cat > .github/dependabot.yml` on every weekly run and pushed the result to `main`. Any reviewed change — an extra ecosystem, grouping, ignore rules — was reverted within a week, silently, by a bot commit. It also `sed`-deleted a `Cargo.lock` line from `.gitignore`, which was a no-op that would have broken scanning if the rule ever came back.
+Root Cause: "make sure the file exists" was implemented as "write the file", and the write went straight to the default branch.
+Prevention: create only when missing, validate what exists, fail when `Cargo.lock` is not tracked (that is what Dependabot actually needs), and never push a modification the repository did not ask for. Two paths are covered by a scratch-repo test, so the "keep the hand-edited file" branch cannot rot.
+
+Date and Title: 2026-11-09 - Documented Test Counts Are Claims, Not Facts
+Finding: README, `docs/webcore.md`, `docs/status_analysis.md` and the landing page all said "83 lib tests"; the sources contained 87 by the time the audit ran, and the site counter said 184 while the real total was 193.
+Root Cause: prose was the only place the numbers lived, and nothing compared them with the tree.
+Prevention: `count_host_tests()` derives the counts from `#[test]`/`def test_` and `test_count_consistency()` fails the `docs` gate when a claim disagrees. Updating a number is now a by-product of adding a test instead of a separate act of discipline.

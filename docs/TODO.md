@@ -17,6 +17,13 @@ Living list. Order is "next first"; every item names the file that would change.
       (`rustos-web/tests/contract.rs`, `tools/webprobe.py`)
 - [x] Boot tests for `-net e1000`, `-net rtl8139` and `-net none`
       (`.github/workflows/verify.yml`)
+- [x] Audit 2026-11-09: whitespace is the descendant combinator
+      (`rustos-web/src/stylesheet.rs`), clickable links
+      (`rustos-web/src/layout.rs`, `kernel/src/desktop/browser.rs`), one body-cap
+      story (`rustos-web/src/http.rs` + `docs/webcore.md`), Dependabot config no
+      longer overwritten, actions pinned by SHA, documented test counts derived
+      from the sources (`tools/rustos_lib.py`), `cargo fmt` diffs as annotations
+      (`.github/workflows/verify.yml`)
 
 ## P0 - network
 

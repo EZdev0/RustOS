@@ -1,141 +1,138 @@
-# plan.md — work plan for the Browser & CI bug audit
+# Audit plan — Browser & CI bug hunt (2026-11-09)
 
-Source: `ArenaAI-Agent-Prompt-RustOS-Browser-CI-Bug-Hunt.md` (audit of `98822e1`).
-This file is the working queue. Every claim in the audit was **re-checked against
-the code in this checkout** before it was accepted; the verdict column records
-what the code actually does today. Nothing is deleted without a replacement.
+Lebendes Arbeitsdokument für den Durchlauf zu
+`ArenaAI-Agent-Prompt-RustOS-Browser-CI-Bug-Hunt.md` (18 Findings, BUG-01…BUG-18).
 
-Branch: `arena/ff9667e1-rustos` (based on `e707e0a`).
-House rules that apply: one bug per PR where practical, failing test first,
-`python3 tools/rustos.py verify` before a PR, doc updates in the same commit,
-post-mortem appended to `.jules/sentinel.md`, tick the item in `docs/TODO.md`.
+**Methode:** jede Behauptung aus dem Audit wurde zuerst gegen den echten Code
+geprüft (`grep`/`sed`, keine Übernahme auf Verdacht), dann gegen aktuelle Doku
+abgeglichen (MDN Selectors, Cargo Book Profiles, GitHub-Actions-Doku), dann
+gefixt, dann durch ein Gate oder einen Test abgesichert. Nichts wurde gelöscht,
+was nicht nachweislich falsch war (der einzige Löschvorgang ist ein veralteter
+Doc-Kommentar, der zu einer entfernten Tabelle gehörte).
 
-Legend: ✅ done · 🔜 next · 🧊 deferred (reason given) · ⚠️ audit claim corrected
+Legende: ✅ erledigt · 📝 als Limitation dokumentiert · ⏸ bewusst zurückgestellt
+(mit Begründung) · ❌ Behauptung im Audit war falsch/bereits erledigt
 
----
+## 1. Ground truth: was war wirklich da?
 
-## 0. Ground truth (verified in this checkout, not copied from the audit)
-
-| ID | Audit claim | Verdict | Evidence |
+| ID | Behauptung (Audit) | Verdict im Code | Ort |
 | --- | --- | --- | --- |
-| BUG-01 | no TLS, `https://` rejected | ✅ true | `rustos-web/src/url.rs` → `UnsupportedScheme`; `docs/TODO.md` P0 |
-| BUG-02 | no `Content-Encoding` handling | ✅ true, **step 1 already done** | `http.rs:572` sends `Accept-Encoding: identity`, `:579` `Connection: close`; `unsupported_encoding()` reports the header |
-| BUG-03 | stale doc comment on `HostLookup` | ✅ true | `kernel/src/desktop/browser.rs:27-31` |
-| BUG-04 | three page caps | ✅ true | kernel `browser.rs:23` = 1 500 000 · `engine.rs:16` = 2 MiB · `http.rs:20` = 1 MiB · `docs/webcore.md` says 2 MiB |
-| BUG-05 | display list cannot carry a link | ✅ true | `layout.rs:39` `DrawCmd` has no link field; `browser.rs` has scrolling only, no hit-test |
-| BUG-06 | monospace-only metrics | ✅ true | `font-family` is not parsed anywhere (no hit in `rustos-web/src`) |
-| BUG-07 | descendant selectors not split | ✅ true | `stylesheet.rs:34` `rsplit(['>', '+', '~'])` — whitespace missing |
-| BUG-08 | `build.yml` clippy/tests are tolerant | ✅ true | `build.yml:49,62` `continue-on-error: true`, no gate step |
-| BUG-09 | Dependabot workflow rewrites its config | ✅ true | `.github/workflows/dependabot.yml:36` `cat << 'EOF' > .github/dependabot.yml` |
-| BUG-10 | workflow filename typo | ✅ true | `.github/workflows/ules-brainstormer-orchestrator.yml` |
-| BUG-11 | Pages green, publishes nothing | ⚠️ **fixed on 2026-12-06** | org policy + repo source flipped by the owner; run `47695184944` deployed `e707e0a`; `GET /repos/…/pages` returns the live record |
-| BUG-12 | actions pinned by tag | ✅ true | `checkout@v7`, `cache@v6`, `configure-pages@v6.0.0` … vs `dtolnay/rust-toolchain@7c8d7d1…` |
-| BUG-13 | `[profile.dev]` is a release build | ✅ true | `Cargo.toml:17-21` `opt-level = 3`, `lto = "fat"`, `codegen-units = 1` |
-| BUG-14 | `panic = "abort"` in dev is ignored for tests | ✅ true (documented Cargo behaviour) | Cargo Book: "Tests, benchmarks, build scripts, and proc macros ignore the panic setting" |
-| BUG-15 | claim drift in kLOC/test counts | ⚠️ **partly fixed** | `docs/build_tooling.md` 44 → 66 in PR #166; README already says ≈15 kLOC; no automatic check yet |
-| BUG-16 | in-scope parsers are not fuzzed | ✅ true | only the fixed fixtures in `tools/webprobe.py` |
-| BUG-17 | auto-generated "Build Success" issues | ⚠️ **fixed** | PR #162; `gh issue list` → 0 open issues |
-| BUG-18 | no `virtio-net` | ✅ true | `kernel/src/hardware/` has e1000 + rtl8139 only; `docs/TODO.md` P0 |
+| BUG-01 | kein TLS, `https://` nicht nutzbar | ✅ wahr | `rustos-web/src/url.rs` (`UnsupportedScheme`), keine TLS-Crate |
+| BUG-02 | Response-Header fehlen (Encoding/Connection) | ❌ **bereits erledigt** — `Accept-Encoding: identity` + `Connection: close` sind gesetzt | `rustos-web/src/http.rs:572,579` |
+| BUG-03 | veralteter Doc-Kommentar über `enum HostLookup` | ✅ wahr | `kernel/src/desktop/browser.rs:27-31` |
+| BUG-04 | vier unterschiedliche Body-Caps, stilles Kürzen | ✅ wahr, Decoder-Default (1 MiB) **kleiner** als Engine-Cap (2 MiB) | `http.rs:20`, `engine.rs:16`, `browser.rs:23`, `network/mod.rs:30` |
+| BUG-05 | Links sind nicht klickbar | ✅ wahr — `MouseClick` wurde verworfen, Display-Liste kannte keine Links | `browser.rs:502`, `layout.rs` |
+| BUG-06 | `font-family` wird ignoriert | ✅ wahr, aber **kein Bug**: es gibt genau eine Bitmap-Schrift | `rustos-web/src/` |
+| BUG-07 | Descendant-Combinator (Whitespace) wird nicht gesplittet | ✅ wahr — `.nav a` wurde als Compound `a.nav` geparst | `stylesheet.rs:34` |
+| BUG-08 | tolerante Clippy/Test-Steps unsichtbar | ✅ wahr (Schritt-Zustand nirgends sichtbar), Gate existiert aber schon (`verify.yml`) | `build.yml:47,60` |
+| BUG-09 | Workflow überschreibt `dependabot.yml` | ✅ wahr — `cat >` + Push nach `main` bei jedem Lauf | `.github/workflows/dependabot.yml:36` |
+| BUG-10 | Tippfehler im Workflow-Dateinamen | ✅ wahr (`ules-…`) | `.github/workflows/` |
+| BUG-11 | Pages nicht erreichbar | ❌ **bereits erledigt** — Pages live, `build_type=workflow` | Repo-Settings |
+| BUG-12 | Actions per Tag statt SHA gepinnt | ✅ wahr, inkl. `dtolnay/rust-toolchain@master` | alle Workflows |
+| BUG-13 | `[profile.dev]` identisch zu Release | ✅ wahr, aber **Absicht** (CI bootet ein `cargo run`-Dev-Build) | `Cargo.toml:10-21` |
+| BUG-14 | Cargo-Profil-Fallen nicht dokumentiert | ✅ wahr (`panic` gilt nicht für Tests) | `docs/build_tooling.md` |
+| BUG-15 | dokumentierte Testzahlen falsch/ungeprüft | ✅ wahr — „83 lib tests" war schon beim Schreiben falsch | README, `docs/`, `site/` |
+| BUG-16 | Parser ohne Fuzzing | ⚠️ teilweise — `tools/webprobe.py` prüft hostile Inputs, kein cargo-fuzz | `tools/webprobe.py` |
+| BUG-17 | aufräumbare Branches/Issues | ❌ **bereits erledigt** — 0 offene Issues/PRs | GitHub |
+| BUG-18 | nur e1000/rtl8139, kein virtio-net | ✅ wahr (bekannter P0-Punkt) | `kernel/src/hardware/` |
 
-Two audit statements that are wrong in detail: BUG-02 step 1 ("assert the encoder
-sends `Accept-Encoding: identity`") is already implemented and BUG-11 is not an
-open item. They are marked above instead of being "fixed" twice.
+## 2. Queue
 
----
+- [x] **BUG-07 · Selector-Parsing** — `is_combinator()` (`> + ~` **und** ASCII-Whitespace),
+      rechtestes Compound bleibt Subjekt. 7 neue Tests (`.nav a`, `#main p`,
+      `body > div.content ul li.item`, `div > p`, `h1 + p`, `h1 ~ p`, Regel stylt
+      Kind statt Container, Specificity nur aus dem Subjekt).
+      Quellen: MDN *Descendant combinator*, *Selector structure*, *Specificity*
+      (Combinatoren zählen nicht zur Specificity → Reihenfolge bleibt korrekt).
+- [x] **BUG-03 · Doc-Kommentar** — die zwei `///`-Zeilen der gelöschten
+      „static host table" entfernt (nur Kommentar, kein Code).
+- [x] **BUG-08 · tolerante Steps sichtbar** — `id: clippy` / `id: tests` plus
+      `🧾 Tolerant checks summary` im Job-Summary. Bewusst **nicht** blockierend:
+      `continue-on-error` hält den Log-/AI-Issue-Pfad am Leben, das Gate ist
+      `verify.yml` (und der Release-Job verlangt einen grünen Verify-Run).
+- [x] **BUG-09 · Dependabot-Config gehört dem Repo** — Datei wird nur noch
+      erzeugt, wenn sie fehlt; sonst validiert (`version: 2`, ≥1 Ökosystem, Warnung
+      ohne `github-actions`). Der `.gitignore`-`sed` ist durch eine echte Prüfung
+      ersetzt, dass `Cargo.lock` getrackt ist. Beide Pfade in einem Scratch-Repo
+      getestet (anlegen + hand-editierte Datei bleibt erhalten).
+- [x] **BUG-10 · Dateiname** — `git mv ules-… → jules-brainstormer-orchestrator.yml`,
+      `docs/ci.md`-Tabelle aktualisiert.
+- [x] **BUG-04 · Body-Caps** — `http::DEFAULT_MAX_BODY_BYTES` = 2 MiB (= Engine-Cap,
+      war 1 MiB und hat Seiten bei der Hälfte abgeschnitten). Regressionstest lädt
+      1,5 MiB durch `ResponseParser::default()`. Kernel-Cap 1,5 MB bleibt (Socket-
+      Budget, einzige Schicht, die den 16-MiB-Heap kennt) und ist jetzt so
+      dokumentiert; `docs/webcore.md` hat die Tabelle aller vier Caps.
+- [x] **BUG-15 · Testzahlen** — nicht korrigiert, sondern **abgeleitet**:
+      `tools/rustos_lib.count_host_tests()` zählt `#[test]` in `rustos-web/src`,
+      die Contract-Tests und `def test_` in `tools/tests`;
+      `test_count_consistency()` lässt das `docs`-Gate fehlschlagen, wenn README,
+      `docs/webcore.md`, `docs/status_analysis.md` oder `site/index.html`
+      abweichen. Hat sofort 83→87 lib und 184→193 gesamt aufgedeckt.
+- [x] **BUG-05 · klickbare Links** — `layout::LinkBox` + `Layout::links`
+      (Cap 4 096) + `Layout::hyperlink_at`; `PageEngine::{link_at, resolve_href}`;
+      `BrowserApp::follow_link_at` rechnet Fenster- in Seitenkoordinaten um
+      (`rel_y - TOOLBAR_HEIGHT + scroll`) und folgt dem Link über `open()`.
+      `DrawCmd` bleibt unverändert (Display-Liste und `webprobe`-Dump stabil).
+      5 neue Tests (Geometrie, Treffer-Grenzen, umbrochener Link, `<a name>`,
+      relatives `../other.html` → `/other.html`).
+- [x] **BUG-12 · Action-Pins** — alle 61 `uses:`-Referenzen auf 40-Zeichen-SHA
+      gepinnt (Tags als Kommentar), aufgelöst über die GitHub-API inkl.
+      Dereferenzierung annotierter Tags. `check_action_pins()` verhindert Rückfall.
+- [x] **BUG-14 · Profil-Fallen dokumentiert** — `docs/build_tooling.md`: warum
+      `[profile.dev]` Release spiegelt, dass Tests/Benchmarks/Build-Scripts/Proc-
+      Macros `panic` ignorieren (Cargo Book), und der Weg zu schnellerer Iteration.
+- [x] **BUG-06 · `font-family`** — in `docs/webcore.md` als akzeptiert-und-ignoriert
+      dokumentiert (eine 8×8-Bitmap-Schrift ⇒ alles ist monospace).
+- [x] **Verifikations-Komfort** — `verify.yml` veröffentlicht den `cargo fmt`-Diff
+      als Annotationen (`tools/rustos.py annotate`), weil Job-Logs vom Agenten nicht
+      erreichbar sind. Das hat die Formatierungs-Iteration von Raten auf Lesen
+      umgestellt.
+- [ ] ⏸ **BUG-01 · TLS 1.3** — eigenes Design nötig: `embedded-tls` (klein, TLS 1.2/1.3,
+      `no_std`) vs. `rustls` + `rustcrypto`-Provider. Braucht Entscheidung zu
+      Zertifikats-Store, SNI und RAM-Budget (16 MiB Heap) und neue Dependencies —
+      laut Nutzer-Vorgabe nicht ohne Rückfrage. Bleibt P0 in `docs/TODO.md`.
+- [ ] ⏸ **BUG-13 · schnelleres Dev-Profil** — die Doppelung ist Absicht, solange die
+      Pipeline `cargo run --bin builder` (Dev-Profil) baut und genau dieses Image in
+      QEMU bootet. Ein schnelleres `[profile.dev]` verlangt zuerst
+      `cargo run --release` in der Pipeline und eine Messung von Image-Größe und
+      Boot-Zeit — sonst testet CI ein anderes Artefakt als das Release.
+- [ ] ⏸ **BUG-16 · Fuzzing** — `cargo-fuzz` braucht nightly + libFuzzer und einen
+      eigenen Job; `webprobe.py` deckt hostile HTML/CSS bereits als Smoke-Test ab.
+      Sinnvoller nächster Schritt: `fuzz/` mit Targets für `html`, `stylesheet`,
+      `http` und ein wöchentlicher Nightly-Job (nicht pro PR).
+- [ ] ⏸ **BUG-18 · virtio-net** — eigener Treiber-PR (P0 in `docs/TODO.md`); hängt an
+      PCI/MSI-X-Grundlagen und ist nicht Teil eines Doku-/Bugfix-Durchlaufs.
+- ❌ **BUG-02, BUG-11, BUG-17** — im Audit als offen geführt, im Code/Repo aber
+      bereits erledigt. Nicht doppelt gefixt, nur hier festgehalten.
 
-## 1. Queue — this turn
-
-- [x] **BUG-07 · descendant selectors** — split the subject on ASCII whitespace
-      as well, keep "right-most compound is the subject", tests for `.nav a`,
-      `div > p`, `ul li.item`, `a:hover`, `*`, `h1, h2 .x` and specificity order.
-      Docs: `docs/webcore.md` states the limitation honestly.
-      PR: `fix(web): treat whitespace as a descendant combinator` ·
-      tests: 5 new unit tests in `rustos-web/src/stylesheet.rs`
-- [x] **BUG-03 · orphaned doc comment** — remove the two stale lines above
-      `enum HostLookup`; grepped `kernel/src/desktop/` for the same pattern
-      (no further instance).
-- [x] **BUG-08 · a gate that cannot fail** — give the tolerant steps `id:`s and
-      add a final `🚦 Gate` step that exits non-zero when either outcome is not
-      `success`, so the master pipeline can finally go red; `docs/ci.md`
-      paragraph updated. The tolerant steps stay (the AI reporter needs logs).
-- [x] **BUG-09 · Dependabot self-rewrite** — create `.github/dependabot.yml`
-      only when it is missing (`[ -f … ] || cat > …`), so manual edits survive;
-      root `cargo` entry covers the workspace members (incl. `rustos-web`),
-      which is why there is no separate entry.
-- [x] **BUG-10 · filename typo** — `git mv` to
-      `jules-brainstormer-orchestrator.yml` + `docs/ci.md` table.
-- [x] **BUG-14 · `panic = "abort"` in dev** — document the Cargo rule in
-      `docs/build_tooling.md` instead of "fixing" it twice.
-
-## 2. Queue — next (each its own PR)
-
-- [ ] **BUG-04 · one page cap** — re-export `engine::MAX_PAGE_BYTES` (2 MiB) and
-      delete the kernel constant; add `Layout::truncated` and render
-      "page truncated at N bytes" as the last line; contract test that kernel,
-      engine and `http.rs` budgets agree; update `docs/webcore.md`.
-      *Why not now:* touches `layout.rs`, `engine.rs` and `browser.rs` in one PR
-      and cannot be compiled locally (no crates.io access in the sandbox), so it
-      needs a CI round of its own.
-- [ ] **BUG-05 · clickable links** — `Layout.links: Vec<String>` +
-      `DrawCmd::Text { link: Option<u16> }` + hit-test in `browser.rs` +
-      underline in the UA stylesheet; cap at 4 096 entries; tests for
-      `resolve()` and for rejecting `javascript:`/`mailto:`/`https:`.
-- [ ] **BUG-02 · legible compression failure** — render the
-      `unsupported_encoding()` reason into the page area (not only the toolbar)
-      and make `httpbin.org/gzip` a fixture. Real inflate (`miniz_oxide`,
-      `no_std` + `alloc`) is a separate PR with a 100:1 bomb guard.
-- [ ] **BUG-15 · claim-drift gate** — extend `tools/rustos_lib.py`: compute kLOC
-      from the tree and compare with the README claim, and require the
-      "83 lib / 35 contract / N python" numbers to agree across `README.md`,
-      `docs/webcore.md` and `docs/status_analysis.md`. Adding tests changes the
-      Python count, so the same PR has to update every mention (that is the
-      point of the gate).
-- [ ] **BUG-12 · pinning** — pin every third-party action by commit SHA with a
-      `# vX.Y.Z` comment and let the `github-actions` Dependabot ecosystem bump
-      them; `SECURITY.md` already calls this a critical class.
-- [ ] **BUG-16 · fuzzing** — `fuzz/` with `cargo-fuzz` targets for
-      `Document::parse`, `ResponseParser::feed` (random split points),
-      `Url::parse` + `resolve`, `StyleSheet::parse` and parse→layout, seeded
-      from `rustos-web/tests`; nightly job, crashes as regression tests.
-      *Blocked locally:* `cargo-fuzz` and the corpus need crates.io, which the
-      agent sandbox cannot reach — the CI job can do it.
-
-## 3. Deferred, with reasons (do not "fix" blind)
-
-- 🧊 **BUG-01 TLS** — a multi-PR project, not a patch: the audit's own advice is
-  a design doc (`docs/tls.md`) first, and it needs an entropy source + a pinned
-  root store. Decision to take with the owner: `embedded-tls` versus
-  `rustls` + `rustls-rustcrypto`.
-- 🧊 **BUG-13 dev profile** — changing `opt-level`/`lto` changes build time and
-  possibly QEMU behaviour, and this sandbox cannot compile the kernel, so the
-  "measure before/after" requirement of the audit cannot be met here. Keep the
-  release profile untouched; the change belongs in a PR with CI timings.
-- 🧊 **BUG-18 virtio-net** — already the top P0 in `docs/TODO.md`; it is a
-  driver, not a audit fix, and needs QEMU runs to validate.
-- 🧊 **BUG-06 font metrics** — document as a limit (one line in
-  `docs/webcore.md`), no code change planned until real font support exists.
-
----
-
-## 4. Verification used for every item
+## 3. Gates, die diesen Durchlauf absichern
 
 ```bash
-python3 tools/rustos.py docs                # links + claim consistency
-python3 -m unittest discover -s tools/tests # 66 tests (5 skipped without rustc)
-node --check site/assets/app.js            # only when site/ changes
-git diff --stat                            # nothing deleted by accident
+python3 tools/rustos.py docs                  # Links, Doku-Index, Profil-Claims,
+                                              # Testzahlen (abgeleitet), Action-Pins
+python3 -m unittest discover -s tools/tests   # 75 Tests (5 skipped ohne rustc)
+cargo fmt --all -- --check                    # nur in CI (Sandbox ohne Toolchain)
+cargo clippy … -- -D warnings                 # nur in CI
+cargo test --workspace --exclude kernel       # nur in CI
+python3 tools/webprobe.py --check             # Display-Listen unverändert gültig
 ```
 
-Rust changes cannot be compiled in this sandbox (no crates.io), so `cargo test`
-runs in CI: the PR body must quote the Verify run ID and SHA, never "CI is green"
-without evidence.
+Rust lässt sich in dieser Sandbox nicht kompilieren (kein crates.io); die
+Rust-Gates liefen deshalb in CI. Stand PR #167: `cargo fmt`, `Clippy (host)`,
+`Clippy (kernel)`, `Tests`, `Tooling & Docs`, `PR 1-Click Suggestions & Clippy
+SARIF` grün; `Build & Boot` (QEMU) und die Matrix-Builds laufen am Ende des
+Durchlaufs.
 
----
+## 4. Log
 
-## 5. Log
-
-| Date | Item | Result |
+| Datum | Schritt | Ergebnis |
 | --- | --- | --- |
-| 2026-12-06 | audit read, all 18 claims re-verified against the code | 2 claims corrected (BUG-02 step 1, BUG-11), 19 files read |
-| 2026-12-06 | BUG-07 | fixed + 5 tests, `docs/webcore.md` updated |
-| 2026-12-06 | BUG-03 / 08 / 09 / 10 / 14 | fixed, docs updated in the same commit |
+| 2026-11-09 | Audit gelesen (313 Zeilen), 18 IDs extrahiert | vollständig |
+| 2026-11-09 | Web-Recherche: MDN Selectors/Specificity, Cargo Profiles | Fix-Richtung bestätigt |
+| 2026-11-09 | Ground-Truth-Tabelle gegen Code geprüft | 2 Claims falsch, 2 teilweise offen |
+| 2026-11-09 | BUG-07 + BUG-03 gefixt, Tests, PR #167 | CI: `missing_docs` + fmt-Fehler gefunden |
+| 2026-11-09 | Doc-Kommentar wiederhergestellt, fmt-Diff als Annotation publiziert | fmt/clippy/tests grün |
+| 2026-11-09 | BUG-08/09/10 + `docs/ci.md`, `docs/build_tooling.md` | YAML + Shell beider Workflows validiert |
+| 2026-11-09 | BUG-04 + BUG-15 (Zahlengate) | Gate deckte 83→87/184→193 auf |
+| 2026-11-09 | BUG-05 (klickbare Links, Engine + Kernel) | 5 neue Tests, CI grün |
+| 2026-11-09 | BUG-12 (61 Action-Pins) + `check_action_pins` | alle Workflows YAML-valide |
