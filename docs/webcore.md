@@ -46,9 +46,18 @@ textarea form label`.
 Selectors: `tag`, `.class`, `#id`, compounds (`div.notice#main`), comma lists.
 Specificity order: tag < class < id; inline `style=` wins over everything.
 
+Complex selectors (`.nav a`, `div > p`, `ul li.item`, `h1 + p`) are **not
+evaluated**: every combinator — including the whitespace of the descendant
+combinator — only delimits, and the right-most compound is used as the subject.
+So `.nav a` styles *every* `a` in the document, not only links inside the
+navigation, and `#main p` styles every `p`. Combinators add no specificity
+(CSS Selectors 4), which matches this model. A `font-family` declaration is
+accepted and ignored: there is exactly one 8x8 bitmap font, so metrics are
+monospace-only.
+
 Not supported (silently ignored, never fatal): `@media` evaluation (blocks are
-skipped), pseudo-classes, attribute selectors, combinators (the right-most
-compound is used), `!important`, `content`, flexbox/grid, transforms.
+skipped), pseudo-classes, attribute selectors, combinators as conditions,
+`!important`, `content`, flexbox/grid, transforms.
 
 ## Drawing contract
 

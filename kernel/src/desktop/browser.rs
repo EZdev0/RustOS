@@ -24,9 +24,6 @@ const MAX_PAGE_BYTES: usize = 1_500_000;
 /// Chunks consumed per `update()` call so the executor stays responsive.
 const CHUNKS_PER_UPDATE: usize = 16;
 
-/// Static host table used until a DNS client exists.
-///
-/// These entries can drift; the URL bar accepts a numeric IP at any time.
 /// Result of a name lookup for the URL bar.
 enum HostLookup {
     /// A usable IPv4 address.
