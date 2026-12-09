@@ -118,7 +118,7 @@ jobs:
 
       - name: Upload Gitleaks SARIF report on Node 24
         if: always() && hashFiles('gitleaks.sarif') != ''
-        uses: github/codeql-action/upload-sarif@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        uses: github/codeql-action/upload-sarif@0c26eca38a00c816f80e98c67128645969dde140 # v4
         with:
           sarif_file: gitleaks.sarif
 
