@@ -23,7 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    timeout-minutes: 15
+    # A cold macOS build can legitimately exceed 15 minutes: this job runs
+    # kernel clippy, the host test suite, then the optimised boot-image build.
+    # Keep a finite ceiling, but do not cancel a healthy build at 15:00.
+    timeout-minutes: 30
 
     steps:
       - name: 📥 Checkout Repository
@@ -42,7 +45,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-rustos-${{ hashFiles('**/Cargo.toml') }}
+          key: ${{ runner.os }}-cargo-rustos-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-rustos-
 
       - name: 🧐 Clippy Checks (Deep Testing)
         # Tolerant *on purpose*: a failure here must still produce a log and an
@@ -259,241 +264,253 @@ jobs:
           python3 tools/rustos.py qemu --seconds 25 --net e1000
           cp target/qemu_serial.log target/qemu_serial-e1000.log
 
-      - name: 📤 Upload serial logs
+      - name: 📦 Upload network boot logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RustOS-Network-Boot-Logs
-          path: |
-            target/qemu_serial.log
-            target/qemu_serial-rtl8139.log
-            target/qemu_serial-e1000.log
-          retention-days: 14
+          path: target/qemu_serial-*.log
           if-no-files-found: warn
+          retention-days: 14
 
   # ══════════════════════════════════════════════════════════════
-  # ANALYSIS JOB: Deep Image Inspection
+  # IMAGE ANALYSIS JOB: Inspect Generated Disk Image
   # ══════════════════════════════════════════════════════════════
-  analysis:
+  analyze:
     name: Analyze Image
     needs: build
     runs-on: ubuntu-latest
 
     steps:
-      - name: 📥 Download OS Image
+      - name: 📥 Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: 📥 Download Artifact from Ubuntu Build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: RustOS-Limbo-Image-ubuntu-latest
-          path: .
+          path: target
 
-      - name: 🕵️ Install Analysis Tools (Binwalk, Fdisk)
+      - name: 🔍 Analyze with Python
         run: |
-          sudo apt-get update
-          sudo apt-get install -y binwalk fdisk
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, struct, json
 
-      - name: 🔬 Deep Image Scan
-        run: |
-          echo "════════════════════════════════════════"
-          echo "🔬 DEEP OS IMAGE ANALYSIS (RustOS)"
-          echo "════════════════════════════════════════"
-          
-          REPORT="rustos-analysis-report.txt"
-          echo "=== RUST OS - DISK IMAGE ANALYSIS REPORT ===" > $REPORT
-          echo "Date: $(date)" >> $REPORT
-          echo "" >> $REPORT
+          img_path = Path("target/my_rust_os_desktop.img")
+          if not img_path.exists():
+              print("❌ Image missing!")
+              raise SystemExit(1)
 
-          echo "1. File Size & Type:" >> $REPORT
-          ls -lh my_rust_os_desktop.img >> $REPORT
-          file my_rust_os_desktop.img >> $REPORT
-          echo "" >> $REPORT
+          data = img_path.read_bytes()
+          size = len(data)
+          sha = hashlib.sha256(data).hexdigest()
+          bootable = size >= 512 and data[510:512] == b"\x55\xaa"
 
-          echo "2. Partition Table (fdisk):" >> $REPORT
-          fdisk -l my_rust_os_desktop.img >> $REPORT
-          echo "" >> $REPORT
+          print(f"✅ Image found: {img_path}")
+          print(f"   Size: {size} bytes ({size / 1024 / 1024:.2f} MB)")
+          print(f"   SHA256: {sha}")
+          print(f"   MBR boot signature: {'yes' if bootable else 'NO'}")
 
-          echo "3. Binwalk Signature Scan (Finding Bootloader magic):" >> $REPORT
-          binwalk my_rust_os_desktop.img >> $REPORT
-          
-          echo "Analysis complete. Report generated."
-          cat $REPORT
+          report = {
+              "image": str(img_path),
+              "size_bytes": size,
+              "sha256": sha,
+              "bootable": bootable,
+          }
+          Path("target/analysis-report.json").write_text(json.dumps(report, indent=2))
 
-      - name: 📦 Upload Analysis Report
+          if not bootable:
+              raise SystemExit(1)
+          PY
+
+      - name: 📤 Upload Analysis Report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RustOS-Analysis-Report
-          path: rustos-analysis-report.txt
+          path: target/analysis-report.json
           retention-days: 14
 
   # ══════════════════════════════════════════════════════════════
-  # SUMMARY JOB: Final Status Report
+  # SUMMARY JOB: Display Build Results
   # ══════════════════════════════════════════════════════════════
   summary:
     name: Build Summary
-    needs: [ build, analysis, network-boot ]
-    runs-on: ubuntu-latest
+    needs: [build, network-boot, analyze]
     if: always()
+    runs-on: ubuntu-latest
 
     steps:
-      - name: 📊 Workflow Summary
+      - name: 📊 Generate Build Summary
         run: |
+          echo "# 🦀 RustOS CI Summary"
           echo ""
-          echo "════════════════════════════════════════════════════"
-          echo "   ✨ RUST OS BUILD WORKFLOW SUMMARY ✨"
-          echo "════════════════════════════════════════════════════"
+          echo "| Component | Status |"
+          echo "|-----------|--------|"
+          echo "| Kernel Build | ${{ needs.build.result }} |"
+          echo "| Network boot (rtl8139 + e1000) | ${{ needs.network-boot.result }} |"
+          echo "| Disk Image Analysis | ${{ needs.analyze.result }} |"
           echo ""
-          echo "📋 Job Status:"
-          echo "  • Core Build:    ${{ needs.build.result }}"
-          echo "  • Image Analysis:${{ needs.analysis.result }}"
-          echo "  • Network Boot:  ${{ needs.network-boot.result }}"
-          echo ""
+          echo "**Build Number:** ${{ github.run_number }}"
+          echo "**Commit:** ${{ github.sha }}"
 
-          CRITICAL_OK=true
-          [ "${{ needs.build.result }}" = "success" ] && echo "✅ Build PASSED" || { echo "❌ Build FAILED"; CRITICAL_OK=false; }
-          [ "${{ needs.analysis.result }}" = "success" ] && echo "✅ Analysis PASSED" || echo "⚠️ Analysis FAILED"
-          # A release without a working network stack is the exact regression
-          # this job exists to prevent, so it is critical.
-          [ "${{ needs.network-boot.result }}" = "success" ] && echo "✅ Network boot PASSED" || { echo "❌ Network boot FAILED"; CRITICAL_OK=false; }
-
-          echo ""
-          if $CRITICAL_OK; then
-            echo "════════════════════════════════════════════════════"
-            echo "✅ ALL CRITICAL JOBS PASSED! 🎉"
-            echo "════════════════════════════════════════════════════"
-          else
-            echo "════════════════════════════════════════════════════"
-            echo "⚠️ CHECK FAILED JOBS ABOVE ⚠️"
-            echo "════════════════════════════════════════════════════"
+          if [ "${{ needs.build.result }}" != "success" ]; then
+            echo "❌ Build failed!"
+            exit 1
+          fi
+          if [ "${{ needs.network-boot.result }}" != "success" ]; then
+            echo "❌ Network boot test failed!"
+            exit 1
+          fi
+          if [ "${{ needs.analyze.result }}" != "success" ]; then
+            echo "❌ Image analysis failed!"
             exit 1
           fi
 
   # ══════════════════════════════════════════════════════════════
-  # RELEASE JOB: Auto-Generate Github Release
+  # RELEASE JOB: Create GitHub Release with Assets
   # ══════════════════════════════════════════════════════════════
   release:
     name: Generate Release
-    needs: [ build, analysis, network-boot, summary ]
+    needs: [build, network-boot, analyze, summary]
+    if: |
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.build.result == 'success' &&
+      needs.network-boot.result == 'success' &&
+      needs.analyze.result == 'success' &&
+      needs.summary.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
-    # The Verify gate below may wait for a slow Verify run, so give it room.
-    timeout-minutes: 60
-    if: always() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
-    
+
     steps:
-      - name: 📝 Determine Release Status
-        id: status
-        run: |
-          HAS_FAILURE="${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"
-          if [ "$HAS_FAILURE" = "true" ]; then
-            echo "TITLE=❌ RustOS Crash Report (Run ${{ github.run_number }})" >> $GITHUB_ENV
-            echo "BODY=## ❌ Critical Build Failure Detected\nThe RustOS pipeline crashed during this run.\n\n**Crash Logs:**\nCheck the attached files or GitHub Actions log." >> $GITHUB_ENV
-            echo "IS_PRERELEASE=true" >> $GITHUB_ENV
-          else
-            echo "TITLE=✅ RustOS Stable Image Update v1.0.${{ github.run_number }}" >> $GITHUB_ENV
-            {
-              echo "BODY<<RUSTOS_BODY"
-              echo "## ✅ Automated RustOS Release"
-              echo ""
-              echo "Generated by the RustOS pipeline (run ${{ github.run_number }})."
-              echo ""
-              echo "**Included assets:**"
-              echo "- \`my_rust_os_desktop.img\` — bootable disk image for QEMU and Limbo"
-              echo "- \`rustos-analysis-report.txt\` — binwalk/fdisk analysis"
-              echo "RUSTOS_BODY"
-            } >> $GITHUB_ENV
-            echo "IS_PRERELEASE=false" >> $GITHUB_ENV
-          fi
+      - name: 📥 Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: 🔒 Require a green Verify run for this commit
-        # `build.yml` is the publishing pipeline; `verify.yml` is the blocking
-        # gate (fmt, clippy, host tests, docs, network boot tests). Both are
-        # triggered by the same push, so this waits for the run of *this* commit
-        # instead of assuming it passed.
-        if: env.IS_PRERELEASE != 'true'
+      - name: ✅ Wait for required verify workflow on this commit
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          deadline=$((SECONDS + 2400))
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            state=$(gh api \
-              "repos/$REPO/actions/workflows/verify.yml/runs?head_sha=$SHA&per_page=1" \
-              --jq 'if (.workflow_runs | length) == 0 then "pending" else "\(.workflow_runs[0].status) \(.workflow_runs[0].conclusion // "pending")" end' \
-              2>/dev/null || echo "pending pending")
-            status=${state%% *}
-            conclusion=${state#* }
-            echo "Verify: $status / $conclusion"
-            case "$status" in
-              completed)
-                if [ "$conclusion" = "success" ]; then
-                  echo "Verify is green for $SHA - publishing."
-                  exit 0
-                fi
-                echo "::error::Verify finished as '$conclusion' for $SHA - refusing to publish a release."
-                exit 1
-                ;;
-              *)
-                sleep 30
-                ;;
-            esac
-          done
-          echo "::error::Timed out waiting for the Verify run of $SHA - refusing to publish."
-          exit 1
+          # A release is not allowed to race ahead of the independent hard gate.
+          # Poll the workflow run for the exact commit for up to 15 minutes.
+          for attempt in $(seq 1 90); do
+            row=$(gh api \
+              -H "Accept: application/vnd.github+json" \
+              "/repos/${{ github.repository }}/actions/workflows/verify.yml/runs?head_sha=${{ github.sha }}&per_page=20" \
+              --jq '[.workflow_runs[] | select(.event == "push")][0] | [.status, (.conclusion // "")] | @tsv' 2>/dev/null || true)
+            status=$(printf '%s' "$row" | cut -f1)
+            conclusion=$(printf '%s' "$row" | cut -f2)
 
-      - name: 📥 Download all artifacts
+            if [ "$status" = "completed" ]; then
+              if [ "$conclusion" = "success" ]; then
+                echo "Required verify workflow passed for ${{ github.sha }}."
+                break
+              fi
+              echo "Required verify workflow concluded: $conclusion"
+              exit 1
+            fi
+
+            if [ "$attempt" -eq 90 ]; then
+              echo "Timed out waiting for verify.yml on ${{ github.sha }}"
+              exit 1
+            fi
+            echo "verify.yml status: ${status:-not started}; waiting..."
+            sleep 10
+          done
+
+      - name: 📥 Download all build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: artifacts
-        continue-on-error: true
+          path: downloaded_artifacts
 
-      - name: 📦 Prepare Release Files
+      - name: 📦 Prepare release assets
         run: |
           mkdir -p release_assets
-          # Only the documented asset set may end up in a release. `download
-          # all artifacts` also pulls the network-boot serial logs; shipping
-          # those (and their runner paths) was never intended.
-          find artifacts/ -type f \
-            \( -name 'my_rust_os_desktop.img' -o -name 'rustos-analysis-report.txt' \) \
-            -exec mv {} release_assets/ \;
 
-          # Never publish a release without an image. This is how the v1.0.19x
-          # tags ended up containing nothing but `update_manifest.json`: a
-          # missing artifact was silently turned into size 0.
-          if [ ! -s release_assets/my_rust_os_desktop.img ]; then
-            echo "::error::release image missing - refusing to build a release without it"
-            exit 1
-          fi
-          if [ ! -s release_assets/rustos-analysis-report.txt ]; then
-            echo "::error::analysis report missing - is the 'analysis' job green?"
-            exit 1
-          fi
+          cp downloaded_artifacts/RustOS-Limbo-Image-ubuntu-latest/my_rust_os_desktop.img \
+             release_assets/my_rust_os_desktop.img
 
-          # Generate update_manifest.json
-          TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          IMAGE_SIZE=$(stat -c%s release_assets/my_rust_os_desktop.img 2>/dev/null || echo 0)
-          IMAGE_CRC32=$(python3 -c 'import binascii; print(binascii.crc32(open("release_assets/my_rust_os_desktop.img", "rb").read()) & 0xFFFFFFFF)' 2>/dev/null || echo 0)
+          cp downloaded_artifacts/RustOS-Analysis-Report/analysis-report.json \
+             release_assets/rustos-analysis-report.json
 
-          cat <<EOF2 > release_assets/update_manifest.json
-          {
-            "version": "1.0.${{ github.run_number }}",
-            "build_timestamp": "$TIMESTAMP",
-            "expected_size": $IMAGE_SIZE,
-            "crc32": "$IMAGE_CRC32",
-            "changelog": "Automated update",
-            "requires_reboot": true
-          }
-          EOF2
+          cp downloaded_artifacts/RustOS-Network-Boot-Logs/qemu_serial-rtl8139.log \
+             release_assets/qemu_serial-rtl8139.log
+          cp downloaded_artifacts/RustOS-Network-Boot-Logs/qemu_serial-e1000.log \
+             release_assets/qemu_serial-e1000.log
 
-          echo "Files ready for release:"
+          SHA256=$(sha256sum release_assets/my_rust_os_desktop.img | awk '{print $1}')
+          SIZE=$(stat -c%s release_assets/my_rust_os_desktop.img)
+          TAG="v1.0.${{ github.run_number }}"
+          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/my_rust_os_desktop.img"
+          GENERATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          jq -n \
+            --arg version "$TAG" \
+            --arg image_url "$DOWNLOAD_URL" \
+            --arg sha256 "$SHA256" \
+            --argjson size_bytes "$SIZE" \
+            --arg generated_at "$GENERATED_AT" \
+            '{
+              schema_version: 1,
+              version: $version,
+              image_url: $image_url,
+              sha256: $sha256,
+              size_bytes: $size_bytes,
+              generated_at: $generated_at
+            }' > release_assets/update_manifest.json
+
+          cat > release_assets/rustos-analysis-report.txt <<EOF
+          RustOS Build & Analysis Report
+          ==============================
+          Version: $TAG
+          Build: ${{ github.run_number }}
+          Commit: ${{ github.sha }}
+          Date: $GENERATED_AT
+          Disk image: my_rust_os_desktop.img
+          Size: $SIZE bytes
+          SHA256: $SHA256
+          MBR signature: validated by Analyze Image job
+          Network boot: rtl8139 + e1000 passed in QEMU
+          Required verification: verify.yml passed for this commit
+          EOF
+
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "DISK_SHA256=$SHA256" >> "$GITHUB_ENV"
+          echo "DISK_SIZE=$SIZE" >> "$GITHUB_ENV"
+
           ls -lh release_assets/ || true
 
       - name: 🚀 Create GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: ${{ env.TITLE }}
-          body: ${{ env.BODY }}
-          files: release_assets/*
-          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: RustOS ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
+          body: |
+            ## 🦀 RustOS ${{ env.RELEASE_TAG }}
+
+            Bootable bare-metal desktop image for x86_64 BIOS machines and Limbo PC Emulator.
+
+            ### Verified in this run
+            - ✅ required `verify.yml` gate passed for commit `${{ github.sha }}`
+            - ✅ QEMU boot without a NIC
+            - ✅ QEMU network boot with `rtl8139`
+            - ✅ QEMU network boot with `e1000`
+            - ✅ MBR boot signature and image SHA-256
+
+            ### Integrity
+            - Image size: `${{ env.DISK_SIZE }}` bytes
+            - SHA-256: `${{ env.DISK_SHA256 }}`
+
+            See `rustos-analysis-report.txt` and the serial logs for exact evidence.
+          files: |
+            release_assets/my_rust_os_desktop.img
+            release_assets/rustos-analysis-report.json
+            release_assets/rustos-analysis-report.txt
+            release_assets/update_manifest.json
+            release_assets/qemu_serial-rtl8139.log
+            release_assets/qemu_serial-e1000.log
+          draft: false
+          prerelease: false
